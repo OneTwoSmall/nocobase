@@ -8,7 +8,7 @@
  */
 
 import { isNumericField } from './columnIdentity';
-import { applyLookupFill, requestList, resolveRecordsByFields } from './lookup';
+import { applyLookupFill, isCrossDataSourceLookup, requestList, resolveRecordsByFields } from './lookup';
 import type { EnhancedColumnConfig, LookupConfig } from './types';
 
 /** 目标集合中数值类型的字段 type（DB 类型），用于判断匹配字段是否数值字段。 */
@@ -99,6 +99,31 @@ export function getAssociationColumnMeta(
   };
 }
 
+export interface AssociationFillMeta {
+  dataIndex: string;
+  collectionName?: string;
+  idField: string;
+  dataSourceKey?: string;
+}
+
+/**
+ * 取“回填用”的关联元数据：只要求目标集合与关联键，不依赖标题字段。
+ * 新建/外部来源的关联字段可能没有 targetCollectionTitleFieldName，
+ * 若复用 getAssociationColumnMeta 会因缺少 titleField 直接返回 null，导致选择记录后不回填。
+ */
+export function getAssociationFillMeta(
+  column: EnhancedColumnConfig,
+  fallbackDataSourceKey?: string,
+): AssociationFillMeta | null {
+  const field = column?.field;
+  if (!field || !isBelongsToAssociationColumn(column)) return null;
+  const collectionName = field.target;
+  const idField = resolveSingleTargetKey(field);
+  if (!collectionName || !idField) return null;
+  const dataSourceKey = field.collection?.dataSourceKey || field.dataSourceKey || fallbackDataSourceKey;
+  return { dataIndex: column.dataIndex, collectionName, idField, dataSourceKey };
+}
+
 /**
  * belongsTo 关联列的单元格期望值是“目标记录对象”，而查找回填的源值往往是标量 id。
  * 标量 → { [filterTargetKey || 'id']: value }（下拉组件会按 id 自动取回标签回显）；
@@ -132,6 +157,7 @@ export function collectBelongsToColumnIndexes(columns: EnhancedColumnConfig[]): 
 /**
  * 查找回填（Lookup & fill）落盘：对映射目标是 belongsTo 关联列的字段做对象包装，
  * 使下拉框能识别并回显选中记录（标量 id → { [targetKey]: id }）。
+ * 跨数据源时只保留标量回填，关联列不再包装。
  */
 export function wrapAssociationLookupFill(
   row: Record<string, any>,
@@ -139,8 +165,10 @@ export function wrapAssociationLookupFill(
   record: any,
   columns: EnhancedColumnConfig[],
   associationIndexes: Set<string>,
+  ownerDataSourceKey?: string,
 ): Record<string, any> {
-  const next = applyLookupFill(row, lookup, record);
+  const next = applyLookupFill(row, lookup, record, columns);
+  if (isCrossDataSourceLookup(lookup, ownerDataSourceKey)) return next;
   for (const mapping of lookup.mappings || []) {
     if (!mapping?.targetColumn || !associationIndexes.has(mapping.targetColumn)) continue;
     const column = columns.find((c) => c.dataIndex === mapping.targetColumn);
@@ -213,6 +241,7 @@ export async function resolveAssociationTargetRecord(
 /**
  * 查找回填（异步）：先按映射写入源值，再把落到 belongsTo 关联列上的标量源值解析为目标记录，
  * 写入完整记录对象；未命中时保留原标量（不当作主键包装，避免 bigint 查询报错）。
+ * 目标表位于其它数据源时只回填标量列，关联列保持原样（外源记录无法在本地数据源回显/落库）。
  */
 export async function resolveAssociationLookupFill(
   api: any,
@@ -222,8 +251,11 @@ export async function resolveAssociationLookupFill(
   record: any,
   columns: EnhancedColumnConfig[],
   associationIndexes: Set<string>,
+  ownerDataSourceKey?: string,
 ): Promise<Record<string, any>> {
-  let next = applyLookupFill(row, lookup, record);
+  let next = applyLookupFill(row, lookup, record, columns);
+  // 跨数据源：只回填文本/数值等标量属性，避免把外源记录 id 误绑到本数据源的同名记录上
+  if (isCrossDataSourceLookup(lookup, ownerDataSourceKey ?? dataSourceKey)) return next;
   const associationMappings = (lookup.mappings || []).filter(
     (mapping) => mapping?.targetColumn && associationIndexes.has(mapping.targetColumn),
   );
@@ -264,6 +296,7 @@ export async function resolveAssociationRecordsByText(
     [meta.titleField],
     texts,
     appends,
+    [meta.idField || meta.titleField],
   );
   if (!api || !texts.length || !meta?.idField || meta.idField === meta.titleField) {
     return map;
@@ -277,7 +310,7 @@ export async function resolveAssociationRecordsByText(
   }
 
   const CHUNK_SIZE = 100;
-  const params: Record<string, any> = { page: 1 };
+  const params: Record<string, any> = { page: 1, sort: [meta.idField] };
   if (appends.length) {
     params.appends = appends;
   }
@@ -306,7 +339,7 @@ export async function resolveAssociationRecordsByText(
  */
 export async function fetchAssociationRecordById(
   api: any,
-  meta: AssociationColumnMeta,
+  meta: AssociationFillMeta,
   idValue: any,
   appends: string[] = [],
 ): Promise<any | null> {
@@ -317,6 +350,8 @@ export async function fetchAssociationRecordById(
     page: 1,
     pageSize: 1,
     filter: JSON.stringify({ [meta.idField]: idValue }),
+    // 分页必须带排序：无主键的外部表按空主键排序会报错
+    sort: [meta.idField],
   };
   if (appends.length) {
     params.appends = appends;

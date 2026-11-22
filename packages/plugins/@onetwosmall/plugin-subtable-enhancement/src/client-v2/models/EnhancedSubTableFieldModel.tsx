@@ -157,6 +157,12 @@ export class EnhancedSubTableFieldModel extends SubTableFieldModel {
       this.setProps({ value });
       this.context.blockModel?.setFieldValue?.(fieldPathArray, value);
     };
+    // 行数据（含查找回填写入的值）变更后需同步回表单：只更新 model props 不会触发 antd Form 更新，
+    // 界面上的单元格（如查找回填的映射列）仍显示旧值。
+    const onChange = (value: any[]) => {
+      this.setProps({ value });
+      this.context.blockModel?.setFieldValue?.(fieldPathArray, value);
+    };
     return (
       <EnhancedSubTableField
         {...this.props}
@@ -173,6 +179,7 @@ export class EnhancedSubTableFieldModel extends SubTableFieldModel {
         fieldPathArray={fieldPathArray}
         getCurrentValue={() => this.getCurrentValue()}
         onResetFieldValue={onResetFieldValue}
+        onChange={onChange}
         api={this.context.api}
         dataSourceKey={this.collection?.dataSourceKey}
         actionsColumnWidth={this.props.actionsColumnWidth}

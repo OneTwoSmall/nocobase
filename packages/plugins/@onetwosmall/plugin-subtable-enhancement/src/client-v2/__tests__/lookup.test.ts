@@ -11,9 +11,13 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   applyLookupFill,
   clearLookupFields,
+  buildLookupSort,
   collectLookupRecordAppends,
+  createAssociationPathMatcher,
+  isCrossDataSourceLookup,
   lookupRecord,
   requestList,
+  resolveLookupDataSourceKey,
   resolveLookupRecordsByText,
   resolveRecordsByFields,
 } from '../utils/lookup';
@@ -223,5 +227,134 @@ describe('clearLookupFields', () => {
     expect(cleared.materialName).toBeUndefined();
     expect(cleared.specification).toBeUndefined();
     expect(cleared.material_code).toBe('M-001');
+  });
+});
+
+describe('resolveLookupDataSourceKey / isCrossDataSourceLookup', () => {
+  it('falls back to the owner data source when the config has no target data source', () => {
+    expect(resolveLookupDataSourceKey(config, 'main')).toBe('main');
+    expect(resolveLookupDataSourceKey(undefined, 'main')).toBe('main');
+  });
+
+  it('prefers the configured target data source', () => {
+    const external = { ...config, targetDataSourceKey: 'erp' };
+    expect(resolveLookupDataSourceKey(external, 'main')).toBe('erp');
+    expect(isCrossDataSourceLookup(external, 'main')).toBe(true);
+    expect(isCrossDataSourceLookup({ ...config, targetDataSourceKey: 'main' }, 'main')).toBe(false);
+    expect(isCrossDataSourceLookup(config, 'main')).toBe(false);
+  });
+
+  it('queries the configured external data source with the X-Data-Source header', async () => {
+    const api = {
+      request: vi.fn().mockResolvedValue({ data: { data: [{ id: 1 }], meta: {} } }),
+    };
+    await lookupRecord(api, 'main', { ...config, targetDataSourceKey: 'erp' }, 'M-001');
+    expect(api.request).toHaveBeenCalledWith(
+      expect.objectContaining({ url: 'materials:list', headers: { 'X-Data-Source': 'erp' } }),
+    );
+  });
+});
+
+describe('applyLookupFill 类型归一', () => {
+  it('coerces numeric and boolean values to the target column interface', () => {
+    const lookup: LookupConfig = {
+      targetCollection: 'materials',
+      targetField: 'material_code',
+      mappings: [
+        { sourceField: 'qty', targetColumn: 'quantity' },
+        { sourceField: 'active', targetColumn: 'enabled' },
+        { sourceField: 'name', targetColumn: 'materialName' },
+      ],
+    };
+    const columns = [
+      { dataIndex: 'quantity', field: { interface: 'integer' } },
+      { dataIndex: 'enabled', field: { interface: 'checkbox' } },
+      { dataIndex: 'materialName', field: { interface: 'input' } },
+    ] as any;
+    const filled = applyLookupFill({}, lookup, { qty: '12', active: '0', name: 5 }, columns);
+    expect(filled).toEqual({ quantity: 12, enabled: false, materialName: 5 });
+  });
+});
+
+describe('collectLookupRecordAppends 关联过滤', () => {
+  it('keeps only association paths when a matcher is provided', () => {
+    expect(
+      collectLookupRecordAppends(
+        {
+          targetCollection: 't',
+          targetField: 'code',
+          mappings: [{ sourceField: 'name', targetColumn: 'name2' }],
+          displayFields: ['name', 'primary_unit.unit_name'],
+        },
+        (top) => top === 'primary_unit',
+      ),
+    ).toEqual(['primary_unit']);
+  });
+
+  it('createAssociationPathMatcher only matches association fields', () => {
+    const collection = {
+      getField: (name: string) => (name === 'primary_unit' ? { targetCollection: { name: 'units' } } : { name }),
+    };
+    const isAssociation = createAssociationPathMatcher(collection);
+    expect(isAssociation('primary_unit')).toBe(true);
+    expect(isAssociation('name')).toBe(false);
+    expect(createAssociationPathMatcher(undefined)('any')).toBe(false);
+  });
+
+  it('forwards the matcher to the batch resolve request', async () => {
+    const api = { request: vi.fn().mockResolvedValue({ data: { data: [], meta: {} } }) };
+    await resolveLookupRecordsByText(
+      api,
+      'main',
+      {
+        targetCollection: 'materials',
+        targetField: 'material_code',
+        mappings: [],
+        displayFields: ['name', 'primary_unit'],
+      },
+      ['M-001'],
+      (top) => top === 'primary_unit',
+    );
+    expect(api.request).toHaveBeenCalledWith(
+      expect.objectContaining({ params: expect.objectContaining({ appends: ['primary_unit'] }) }),
+    );
+  });
+});
+
+describe('buildLookupSort', () => {
+  const cfg: LookupConfig = { targetCollection: 't', targetField: 'code', mappings: [] };
+
+  it('prefers the filter target key, then falls back to the match field', () => {
+    expect(buildLookupSort(cfg, 'id')).toEqual(['id']);
+    expect(buildLookupSort(cfg, ['a', 'b'])).toEqual(['a']);
+    expect(buildLookupSort(cfg)).toEqual(['code']);
+    expect(buildLookupSort(undefined)).toEqual([]);
+  });
+
+  it('sends a sort with single-record lookups so pagination stays valid', async () => {
+    const api = { request: vi.fn().mockResolvedValue({ data: { data: [], meta: {} } }) };
+    await lookupRecord(api, 'main', cfg, 'A1');
+    expect(api.request).toHaveBeenCalledWith(
+      expect.objectContaining({ params: expect.objectContaining({ sort: ['code'] }) }),
+    );
+  });
+});
+
+describe('lookupRecord 搜索字段兜底', () => {
+  it('falls back to search fields when the match field misses', async () => {
+    const api = {
+      request: vi
+        .fn()
+        .mockResolvedValueOnce({ data: { data: [], meta: {} } })
+        .mockResolvedValueOnce({ data: { data: [{ id: 2, name: '王爱玲' }], meta: {} } }),
+    };
+    const record = await lookupRecord(
+      api,
+      'main',
+      { targetCollection: 't', targetField: 'code', mappings: [], searchFields: ['name'] },
+      '王爱玲',
+    );
+    expect(record).toEqual({ id: 2, name: '王爱玲' });
+    expect(api.request).toHaveBeenCalledTimes(2);
   });
 });

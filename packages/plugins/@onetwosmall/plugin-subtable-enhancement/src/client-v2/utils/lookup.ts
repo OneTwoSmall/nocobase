@@ -9,7 +9,8 @@
 
 import { get } from 'lodash';
 
-import type { LookupConfig } from './types';
+import { isNumericField } from './columnIdentity';
+import type { EnhancedColumnConfig, LookupConfig } from './types';
 
 export interface RequestListParams {
   page?: number;
@@ -17,6 +18,7 @@ export interface RequestListParams {
   sort?: string[];
   filter?: string;
   appends?: string[];
+  paginate?: boolean;
 }
 
 export interface ListResult {
@@ -44,6 +46,42 @@ export async function requestList(
   };
 }
 
+/** 目标表所在的数据源：配置优先，留空则沿用调用方（子表所属表）的数据源。 */
+export function resolveLookupDataSourceKey(config: LookupConfig | undefined, fallback?: string): string | undefined {
+  return config?.targetDataSourceKey || fallback;
+}
+
+function isSameDataSource(a: string | undefined, b: string | undefined): boolean {
+  return (a || 'main') === (b || 'main');
+}
+
+/** 目标表是否位于另一个数据源：跨源只回填标量列（文本/数值/日期等），不写关联列。 */
+export function isCrossDataSourceLookup(config: LookupConfig | undefined, ownerDataSourceKey?: string): boolean {
+  if (!config?.targetDataSourceKey) return false;
+  return !isSameDataSource(config.targetDataSourceKey, ownerDataSourceKey);
+}
+
+/**
+ * 回填值的最小类型归一：目标列是数字接口时把数字文本转为数字，勾选列转为布尔；
+ * 其余接口（日期、选项等）原样写入，交由表单提交校验。
+ */
+function coerceLookupValue(value: any, field: any): any {
+  if (value == null || typeof value === 'object') return value;
+  if (isNumericField(field?.interface)) {
+    if (typeof value === 'number') return value;
+    const text = String(value).trim();
+    if (!text) return value;
+    const numeric = Number(text);
+    return Number.isFinite(numeric) ? numeric : value;
+  }
+  if (field?.interface === 'checkbox' || field?.type === 'boolean') {
+    if (typeof value === 'boolean') return value;
+    if (typeof value === 'number') return !!value;
+    return !['', '0', 'false', 'no', 'off'].includes(String(value).trim().toLowerCase());
+  }
+  return value;
+}
+
 export async function lookupRecord(
   api: any,
   dataSourceKey: string | undefined,
@@ -53,12 +91,27 @@ export async function lookupRecord(
   if (!config?.targetCollection || !config?.targetField || !value) {
     return null;
   }
-  const { items } = await requestList(api, dataSourceKey, config.targetCollection, {
-    page: 1,
-    pageSize: 1,
-    filter: JSON.stringify({ [config.targetField]: value }),
-  });
-  return items.length ? items[0] : null;
+  const resolvedDataSourceKey = resolveLookupDataSourceKey(config, dataSourceKey);
+  // 先按匹配字段，再按搜索字段依次兜底：匹配字段为空或不命中时，仍能按其它字段找到记录
+  const matchFields = [config.targetField, ...(config.searchFields || [])].filter(
+    (field, index, list): field is string => !!field && list.indexOf(field) === index,
+  );
+  for (const field of matchFields) {
+    try {
+      const { items } = await requestList(api, resolvedDataSourceKey, config.targetCollection, {
+        page: 1,
+        pageSize: 1,
+        filter: JSON.stringify({ [field]: value }),
+        sort: buildLookupSort(config),
+      });
+      if (items.length) {
+        return items[0];
+      }
+    } catch {
+      // 单个字段查询失败（如类型不匹配）时继续尝试下一个字段
+    }
+  }
+  return null;
 }
 
 function normalizeKey(value: any) {
@@ -78,15 +131,40 @@ export function buildAppendFields(fields: Array<string | undefined | null>): str
   return result;
 }
 
+/**
+ * 分页查询必须带排序：外部数据源中没有主键的表，服务端按空主键排序生成 SQL 时会抛
+ * “Cannot read properties of null (reading 'replace')”。优先用主键/过滤键，其次用匹配字段兜底。
+ */
+export function buildLookupSort(config: LookupConfig | undefined, filterTargetKey?: string | string[]): string[] {
+  const keys = Array.isArray(filterTargetKey) ? filterTargetKey : filterTargetKey ? [filterTargetKey] : [];
+  const candidate = [...keys, config?.targetField, ...(config?.searchFields || [])].find(
+    (name): name is string => typeof name === 'string' && !!name,
+  );
+  return candidate ? [candidate] : [];
+}
+
 /** 从查找回填配置收集所需的 append 字段：匹配字段、搜索字段、展示字段与所有映射来源字段。 */
-export function collectLookupRecordAppends(config: LookupConfig | undefined): string[] {
+export function collectLookupRecordAppends(
+  config: LookupConfig | undefined,
+  isAssociationPath?: (topField: string) => boolean,
+): string[] {
   if (!config) return [];
-  return buildAppendFields([
+  const appends = buildAppendFields([
     config.targetField,
     ...(config.searchFields || []),
     ...(config.displayFields || []),
     ...(config.mappings || []).map((mapping) => mapping?.sourceField),
   ]);
+  // 普通字段本来就会随记录返回，无需 append；部分数据源（尤其外部数据源）对非关联 append 会直接报错
+  return isAssociationPath ? appends.filter(isAssociationPath) : appends;
+}
+
+/** 生成“顶层字段是否为关联字段”的判断函数，用于把 append 限定在关联路径上。 */
+export function createAssociationPathMatcher(collection: any): (topField: string) => boolean {
+  return (topField: string) => {
+    const field = collection?.getField?.(topField);
+    return !!field?.targetCollection || !!field?.target;
+  };
 }
 
 /**
@@ -100,6 +178,7 @@ export async function resolveRecordsByFields(
   matchFields: Array<string | undefined | null>,
   texts: string[],
   appends: string[] = [],
+  sort: string[] = [],
 ): Promise<Map<string, any>> {
   const map = new Map<string, any>();
   const fields = (matchFields || [])
@@ -121,6 +200,9 @@ export async function resolveRecordsByFields(
   const params: RequestListParams = { page: 1 };
   if (appends.length) {
     params.appends = appends;
+  }
+  if (sort.length) {
+    params.sort = sort;
   }
 
   for (let index = 0; index < unique.length; index += CHUNK_SIZE) {
@@ -162,21 +244,28 @@ export async function resolveLookupRecordsByText(
   dataSourceKey: string | undefined,
   config: LookupConfig | undefined,
   texts: string[],
+  isAssociationPath?: (topField: string) => boolean,
 ): Promise<Map<string, any>> {
   if (!api || !config?.targetCollection || !config?.targetField || !texts.length) {
     return new Map<string, any>();
   }
   return resolveRecordsByFields(
     api,
-    dataSourceKey,
+    resolveLookupDataSourceKey(config, dataSourceKey),
     config.targetCollection,
     [config.targetField, ...(config.searchFields || [])],
     texts,
-    collectLookupRecordAppends(config),
+    collectLookupRecordAppends(config, isAssociationPath),
+    buildLookupSort(config),
   );
 }
 
-export function applyLookupFill(row: Record<string, any>, config: LookupConfig, record: any): Record<string, any> {
+export function applyLookupFill(
+  row: Record<string, any>,
+  config: LookupConfig,
+  record: any,
+  columns?: EnhancedColumnConfig[],
+): Record<string, any> {
   const next = { ...row };
   for (const mapping of config.mappings || []) {
     if (!mapping?.targetColumn) {
@@ -184,7 +273,8 @@ export function applyLookupFill(row: Record<string, any>, config: LookupConfig, 
     }
     const sourceValue = get(record, mapping.sourceField);
     if (sourceValue !== undefined) {
-      next[mapping.targetColumn] = sourceValue;
+      const column = columns?.find((item) => item.dataIndex === mapping.targetColumn);
+      next[mapping.targetColumn] = coerceLookupValue(sourceValue, column?.field);
     }
   }
   return next;

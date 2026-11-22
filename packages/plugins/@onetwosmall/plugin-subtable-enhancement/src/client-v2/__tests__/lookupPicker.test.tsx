@@ -70,6 +70,15 @@ describe('LookupPickerModal', () => {
     expect(await screen.findByText('KG')).toBeTruthy();
     expect(screen.queryByText(/"unit_name":"KG"/)).toBeNull();
 
+    // 主数据源 + 关联列：不带 X-Data-Source 头、appends 只保留关联路径、分页带主键排序
+    expect(api.request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: 'materials:list',
+        params: expect.objectContaining({ appends: ['primary_unit'], sort: ['id'] }),
+      }),
+    );
+    expect(api.request.mock.calls[0][0].headers).toBeUndefined();
+
     // 每个表头都提供拖拽调整列宽的把手（运行时即可拖动，无需配置模式）
     await waitFor(() => {
       expect(document.querySelectorAll('[role="separator"]').length).toBeGreaterThan(0);
@@ -85,5 +94,42 @@ describe('LookupPickerModal', () => {
 
     // 自定义表头单元格仍带有 antd 的 ellipsis 类，但会被覆盖为换行完整展示
     expect(document.querySelector('th.ant-table-cell-ellipsis')).toBeTruthy();
+  });
+
+  it('resolves target metadata and requests from the configured external data source', async () => {
+    const engine = setupEngine();
+    engine.dataSourceManager.addDataSource({ key: 'erp', displayName: 'ERP' });
+    engine.dataSourceManager.getDataSource('erp')?.addCollection({
+      name: 'materials',
+      filterTargetKey: 'id',
+      titleField: 'name',
+      fields: [
+        { name: 'id', type: 'integer', interface: 'number' },
+        { name: 'name', type: 'string', interface: 'input', title: 'External name' },
+      ],
+    });
+    const api = {
+      request: vi.fn().mockResolvedValue({
+        data: { data: [{ id: 7, name: 'External material' }], meta: { count: 1, page: 1, pageSize: 10 } },
+      }),
+    };
+
+    render(
+      <FlowEngineProvider engine={engine}>
+        <LookupPickerModal
+          open
+          config={{ ...config, targetDataSourceKey: 'erp', displayFields: ['name'] }}
+          dataSourceKey="main"
+          api={api}
+          onClose={() => {}}
+          onSelect={() => {}}
+        />
+      </FlowEngineProvider>,
+    );
+
+    expect(await screen.findByText('External material')).toBeTruthy();
+    expect(api.request).toHaveBeenCalledWith(
+      expect.objectContaining({ url: 'materials:list', headers: { 'X-Data-Source': 'erp' } }),
+    );
   });
 });

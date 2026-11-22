@@ -74,7 +74,10 @@ const zhCN: Record<string, string> = {
   'Source field': '来源字段',
   'Table column': '表格列',
   'Target collection': '目标数据表',
+  'Target data source': '目标数据源',
+  'Relation columns cannot be filled across data sources': '跨数据源时不能回填关联列，只显示普通字段',
   'Target column': '回填列',
+  '{{loaded}} / {{total}} loaded, scroll down for more': '已加载 {{loaded}} / {{total}}，向下滚动加载更多',
   'Tip: batch delete | lookup column press Enter to validate | click magnifier to pick | Ctrl+V to paste':
     '💡 可批量删除 | 查找列输入后回车验证 | 点击🔍弹窗选择 | Ctrl+V 粘贴',
   'Total {{count}} items': '共 {{count}} 条',
@@ -146,7 +149,10 @@ const enUS: Record<string, string> = {
   'Source field': 'Source field',
   'Table column': 'Table column',
   'Target collection': 'Target collection',
+  'Target data source': 'Target data source',
+  'Relation columns cannot be filled across data sources': 'Relation columns cannot be filled across data sources',
   'Target column': 'Target column',
+  '{{loaded}} / {{total}} loaded, scroll down for more': '{{loaded}} / {{total}} loaded, scroll down for more',
   'Tip: batch delete | lookup column press Enter to validate | click magnifier to pick | Ctrl+V to paste':
     'Tip: batch delete | lookup column press Enter to validate | click magnifier to pick | Ctrl+V to paste',
   'Total {{count}} items': 'Total {{count}} items',

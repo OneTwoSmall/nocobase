@@ -145,6 +145,8 @@ EnhancedSubTableColumnModel.registerFlow({
           'x-component-props': {
             dataSourceKey: ctx.model.collection?.dataSourceKey,
             collectionName: ctx.model.collection?.name,
+            // 关联列的下拉记录必须来自子表所在数据源，禁止跨源选择目标表
+            disableDataSourceSelection: isBelongsToField(ctx.model.collectionField),
           },
         },
       }),
@@ -154,6 +156,7 @@ EnhancedSubTableColumnModel.registerFlow({
           // 规范化历史配置：保证 mappings/searchFields 恒为数组
           return {
             lookup: {
+              targetDataSourceKey: existing.targetDataSourceKey || undefined,
               targetCollection: existing.targetCollection || '',
               targetField: existing.targetField || '',
               mappings: Array.isArray(existing.mappings) ? existing.mappings : [],
@@ -166,12 +169,20 @@ EnhancedSubTableColumnModel.registerFlow({
         const field = ctx.model.collectionField;
         let targetCollection = '';
         let targetField = '';
+        let targetDataSourceKey: string | undefined;
         if (isBelongsToField(field)) {
           targetCollection = field.target || '';
           targetField = field.targetCollectionTitleFieldName || '';
+          // 关联目标表与子表同源时不写数据源，保持配置精简
+          const fieldDataSourceKey = field.targetCollection?.dataSourceKey;
+          const ownerDataSourceKey = ctx.model.collection?.dataSourceKey;
+          if (fieldDataSourceKey && fieldDataSourceKey !== ownerDataSourceKey) {
+            targetDataSourceKey = fieldDataSourceKey;
+          }
         }
         return {
           lookup: {
+            targetDataSourceKey,
             targetCollection,
             targetField,
             mappings: [],
@@ -184,6 +195,7 @@ EnhancedSubTableColumnModel.registerFlow({
         const lookup =
           raw && (raw.targetCollection || raw.targetField)
             ? {
+                targetDataSourceKey: raw.targetDataSourceKey || undefined,
                 targetCollection: raw.targetCollection || '',
                 targetField: raw.targetField || '',
                 mappings: Array.isArray(raw.mappings) ? raw.mappings : [],

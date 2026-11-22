@@ -244,6 +244,50 @@ describe('resolveAssociationLookupFill (关联目标列回填解析)', () => {
   });
 });
 
+describe('resolveAssociationLookupFill 跨数据源', () => {
+  const textColumn: EnhancedColumnConfig = { dataIndex: 'note', field: { interface: 'input' } };
+  const externalLookup = {
+    targetDataSourceKey: 'erp',
+    targetCollection: 'materials',
+    targetField: 'material_code',
+    mappings: [
+      { sourceField: 'categoryId', targetColumn: 'category' },
+      { sourceField: 'name', targetColumn: 'note' },
+    ],
+  };
+  const columns = [m2oColumn, textColumn];
+  const indexes = collectBelongsToColumnIndexes(columns);
+
+  it('只回填标量列，不再向外源解析关联记录', async () => {
+    const api = {
+      request: vi.fn().mockResolvedValue({ data: { data: [{ id: 9, name: '分类A' }], meta: {} } }),
+    };
+    const filled = await resolveAssociationLookupFill(
+      api,
+      'main',
+      {},
+      externalLookup,
+      { categoryId: 9, name: '螺栓' },
+      columns,
+      indexes,
+    );
+    expect(filled).toEqual({ category: 9, note: '螺栓' });
+    expect(api.request).not.toHaveBeenCalled();
+  });
+
+  it('wrapAssociationLookupFill 同样跳过关联列包装', () => {
+    const filled = wrapAssociationLookupFill(
+      {},
+      externalLookup,
+      { categoryId: 9, name: '螺栓' },
+      columns,
+      indexes,
+      'main',
+    );
+    expect(filled).toEqual({ category: 9, note: '螺栓' });
+  });
+});
+
 describe('resolveAssociationRecordsByText', () => {
   it('queries the target collection once with $in and maps text to records', async () => {
     const api = {

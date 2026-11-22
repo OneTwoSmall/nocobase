@@ -15,6 +15,11 @@ export interface LookupMapping {
 }
 
 export interface LookupConfig {
+  /**
+   * 目标表所在的数据源 key；留空表示与子表所属表同源。
+   * 跨数据源时只允许回填标量列（文本/数值/日期等），关联列不可回填。
+   */
+  targetDataSourceKey?: string;
   targetCollection: string;
   targetField: string;
   mappings: LookupMapping[];

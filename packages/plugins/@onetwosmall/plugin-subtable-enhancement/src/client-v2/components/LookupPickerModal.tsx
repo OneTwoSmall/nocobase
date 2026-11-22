@@ -15,7 +15,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { useT } from '../locale';
 import { getFieldTitleMap } from '../utils/fieldMeta';
-import { collectLookupRecordAppends, requestList } from '../utils/lookup';
+import {
+  buildLookupSort,
+  collectLookupRecordAppends,
+  createAssociationPathMatcher,
+  requestList,
+  resolveLookupDataSourceKey,
+} from '../utils/lookup';
 import { formatPickerCellValue, estimateTextWidth, resolvePickerColumn } from '../utils/pickerColumns';
 import type { LookupConfig } from '../utils/types';
 import { ResizableHeaderCell, type ResizableHeaderCellProps } from './ResizableHeaderCell';
@@ -32,6 +38,9 @@ export interface LookupPickerModalProps {
 
 /** 自适应布局下的默认列宽兜底（仅在冻结列宽后使用）。 */
 const DEFAULT_COLUMN_WIDTH = 160;
+
+/** 查找弹窗每页条数：服务端分页与兜底的前端分页共用同一个值。 */
+const PAGE_SIZE = 10;
 
 export function LookupPickerModal({
   open,
@@ -52,11 +61,14 @@ export function LookupPickerModal({
   const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
   const tableWrapRef = useRef<HTMLDivElement>(null);
 
+  // 目标表可能位于其它数据源：元数据与请求都按查找配置的数据源解析
+  const targetDataSourceKey = resolveLookupDataSourceKey(config ?? undefined, dataSourceKey);
+
   const targetCollection = useMemo(() => {
-    if (!dataSourceKey || !config?.targetCollection) return null;
-    const dataSource = flowEngine?.context?.dataSourceManager?.getDataSource?.(dataSourceKey);
+    if (!targetDataSourceKey || !config?.targetCollection) return null;
+    const dataSource = flowEngine?.context?.dataSourceManager?.getDataSource?.(targetDataSourceKey);
     return dataSource?.getCollection?.(config.targetCollection) ?? null;
-  }, [config?.targetCollection, dataSourceKey, flowEngine]);
+  }, [config?.targetCollection, flowEngine, targetDataSourceKey]);
 
   // 数据源设置的“字段显示名称”：默认从目标集合元数据解析，外部传入的 fieldTitles 优先
   const resolvedTitles = useMemo(() => getFieldTitleMap(targetCollection), [targetCollection]);
@@ -72,18 +84,39 @@ export function LookupPickerModal({
         const filter = search.trim()
           ? { $or: searchFields.filter(Boolean).map((field) => ({ [field]: { $includes: search.trim() } })) }
           : undefined;
-        const appends = collectLookupRecordAppends(config);
-        const { items, meta } = await requestList(api, dataSourceKey, config.targetCollection, {
-          page,
-          pageSize: 10,
-          ...(appends.length ? { appends } : {}),
-          ...(filter ? { filter: JSON.stringify(filter) } : {}),
-        });
+        // 只 append 关联路径：普通字段随记录返回，外部数据源对非关联 append 会报错
+        const appends = collectLookupRecordAppends(
+          config,
+          targetCollection ? createAssociationPathMatcher(targetCollection) : undefined,
+        );
+        // 分页必须带排序：外部数据源里没有主键的表按空主键排序会导致服务端生成 SQL 报错
+        const sort = buildLookupSort(config, targetCollection?.filterTargetKey);
+        let items: any[] = [];
+        let meta: Record<string, any> = {};
+        try {
+          ({ items, meta } = await requestList(api, targetDataSourceKey, config.targetCollection, {
+            page,
+            pageSize: PAGE_SIZE,
+            ...(appends.length ? { appends } : {}),
+            ...(sort.length ? { sort } : {}),
+            ...(filter ? { filter: JSON.stringify(filter) } : {}),
+          }));
+        } catch {
+          // 兜底：无法排序的表（如 text 列）分页仍可能失败，改为一次取回后在前端分页
+          const { items: allItems } = await requestList(api, targetDataSourceKey, config.targetCollection, {
+            paginate: false,
+            ...(appends.length ? { appends } : {}),
+            ...(filter ? { filter: JSON.stringify(filter) } : {}),
+          });
+          const start = (page - 1) * PAGE_SIZE;
+          items = allItems.slice(start, start + PAGE_SIZE);
+          meta = { count: allItems.length, page, pageSize: PAGE_SIZE };
+        }
         setData(items);
         setPagination({
           current: meta.page || page,
-          pageSize: meta.pageSize || 10,
-          total: meta.count || items.length,
+          pageSize: meta.pageSize || PAGE_SIZE,
+          total: meta.count ?? items.length,
         });
       } catch {
         setData([]);
@@ -91,7 +124,7 @@ export function LookupPickerModal({
         setLoading(false);
       }
     },
-    [api, config, dataSourceKey],
+    [api, config, targetCollection, targetDataSourceKey],
   );
 
   useEffect(() => {
@@ -187,8 +220,14 @@ export function LookupPickerModal({
     if (Array.isArray(key) && key.length) {
       return (record: any) => key.map((field) => record?.[field]).join('-');
     }
-    return typeof key === 'string' && key ? key : 'id';
-  }, [targetCollection]);
+    if (typeof key === 'string' && key) {
+      return key;
+    }
+    // 没有主键的外部表：用“匹配字段 + 行号”兜底，避免所有行共用同一个 key
+    const fallbackField = config?.targetField;
+    return (record: any, index?: number) =>
+      `${fallbackField ? String(record?.[fallbackField] ?? '') : ''}#${index ?? ''}`;
+  }, [config?.targetField, targetCollection]);
 
   return (
     <Modal title={t('Select record')} open={open} onCancel={onClose} width={800} footer={null} destroyOnClose>

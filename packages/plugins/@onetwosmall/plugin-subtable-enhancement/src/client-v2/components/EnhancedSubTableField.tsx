@@ -30,6 +30,7 @@ import {
   collectLookupPasteTexts,
   fetchAssociationRecordById,
   getAssociationColumnMeta,
+  getAssociationFillMeta,
   isBelongsToAssociationColumn,
   resolveAssociationLookupFill,
   resolveAssociationRecordsByText,
@@ -37,7 +38,10 @@ import {
 import {
   clearLookupFields,
   collectLookupRecordAppends,
+  createAssociationPathMatcher,
+  isCrossDataSourceLookup,
   lookupRecord,
+  resolveLookupDataSourceKey,
   resolveLookupRecordsByText,
 } from '../utils/lookup';
 import { createRow, type EnhancedColumnConfig, type EnhancedSubTableRow, type LookupConfig } from '../utils/types';
@@ -217,6 +221,12 @@ export function EnhancedSubTableField(props: EnhancedSubTableFieldProps) {
   const pendingLookupRecordsRef = useRef<Record<string, Map<string, any>>>({});
   // 关联下拉列（带 lookup 回填）原生选择 → 回填触发相关状态
   const enhancedColumnsRef = useRef(enhancedColumns);
+
+  // 关联列签名是否已完成首轮登记（避免挂载时对历史数据触发回填）
+  const assocSignatureSeededRef = useRef(false);
+
+  // 关联列回填后短暂抑制“表单→行”同步的时间戳
+  const suppressFormSyncUntilRef = useRef(0);
   const assocPendingRef = useRef(false);
   const assocLastSigRef = useRef<Map<string, string>>(new Map());
   const assocPasteFilledRef = useRef<Set<string>>(new Set());
@@ -279,6 +289,11 @@ export function EnhancedSubTableField(props: EnhancedSubTableFieldProps) {
     if (!formValuesChangeEmitter?.on || !formValuesChangeEmitter?.off) return;
     const listener = (payload: any) => {
       if (!shouldRefreshForChangedPaths(fieldPathArray, payload?.changedPaths)) return;
+
+      // 关联列回填写入行数据后，表单可能回传尚未包含回填值的快照，此窗口内忽略
+      if (Date.now() < suppressFormSyncUntilRef.current) {
+        return;
+      }
 
       // 关联下拉列（带 lookup 回填）的单元格值由原生下拉直接写入表单，
       // 当变更路径命中该列（叶子）时标记“需要回填”，由下方 effect 统一处理。
@@ -447,6 +462,32 @@ export function EnhancedSubTableField(props: EnhancedSubTableFieldProps) {
   // belongsTo 关联列 dataIndex 集合：查找回填落到这些列时需写成记录对象
   const belongsToIndexes = useMemo(() => collectBelongsToColumnIndexes(enhancedColumns), [enhancedColumns]);
 
+  // 已被映射占用的目标列：这些列的值由映射决定，不再用匹配字段值覆盖
+  const mappedTargetColumns = useMemo(() => {
+    const set = new Set<string>();
+    enhancedColumns.forEach((column) => {
+      (column.lookup?.mappings || []).forEach((mapping) => {
+        if (mapping?.targetColumn) {
+          set.add(mapping.targetColumn);
+        }
+      });
+    });
+    return set;
+  }, [enhancedColumns]);
+
+  // 目标表可能位于外部数据源：append 只保留关联路径（普通字段随记录返回）
+  const resolveAssociationMatcher = useCallback(
+    (lookup: LookupConfig) => {
+      const dataSourceManager = props.model?.context?.dataSourceManager;
+      const targetKey = resolveLookupDataSourceKey(lookup, dataSourceKey);
+      const collection = targetKey
+        ? dataSourceManager?.getDataSource?.(targetKey)?.getCollection?.(lookup.targetCollection)
+        : undefined;
+      return collection ? createAssociationPathMatcher(collection) : undefined;
+    },
+    [dataSourceKey, props.model],
+  );
+
   const runLookupTasks = useCallback(
     async (tasks: PasteTarget[]) => {
       if (!api || !tasks.length) return;
@@ -547,7 +588,13 @@ export function EnhancedSubTableField(props: EnhancedSubTableFieldProps) {
             if (!meta) return;
             try {
               // 关联下拉列若配置了回填，一并把回填所需来源字段 append 查回
-              const appends = column.lookup ? collectLookupRecordAppends(column.lookup) : [];
+              // 只 append 关联路径：外部数据源对非关联 append 会报错
+              const appends = column.lookup
+                ? collectLookupRecordAppends(
+                    column.lookup,
+                    createAssociationPathMatcher(column.field?.targetCollection),
+                  )
+                : [];
               const recordMap = await resolveAssociationRecordsByText(api, meta, texts, appends);
               assocRecords[meta.dataIndex] = recordMap;
             } catch {
@@ -567,7 +614,13 @@ export function EnhancedSubTableField(props: EnhancedSubTableFieldProps) {
             lookupTasks.map(async ({ columnIndex, texts }) => {
               const column = enhancedColumns[columnIndex];
               if (!column?.lookup) return;
-              const recordMap = await resolveLookupRecordsByText(api, dataSourceKey, column.lookup, texts);
+              const recordMap = await resolveLookupRecordsByText(
+                api,
+                dataSourceKey,
+                column.lookup,
+                texts,
+                resolveAssociationMatcher(column.lookup),
+              );
               resolved.push({ dataIndex: column.dataIndex, texts, recordMap });
             }),
           );
@@ -700,6 +753,7 @@ export function EnhancedSubTableField(props: EnhancedSubTableFieldProps) {
       filterTargetKey,
       notify,
       reseedIfEmpty,
+      resolveAssociationMatcher,
       t,
     ],
   );
@@ -739,11 +793,16 @@ export function EnhancedSubTableField(props: EnhancedSubTableFieldProps) {
         );
         let row = filled;
         if (isBelongsToAssociationColumn(enhancedCol)) {
-          // 关联下拉列：单元格写入目标记录对象（下拉框据此回显选中记录）
-          row = { ...filled, [dataIndex]: record };
-        } else {
+          // 关联下拉列：单元格写入目标记录对象（下拉框据此回显选中记录）；
+          // 跨数据源查找只回填标量列，避免把外源记录写进本数据源的关联字段
+          if (!isCrossDataSourceLookup(lookup, dataSourceKey)) {
+            row = { ...filled, [dataIndex]: record };
+          }
+        } else if (!mappedTargetColumns.has(dataIndex)) {
+          // 该列已被显式映射（例如把“性别”映射回查找列本身）时，以映射结果为准，
+          // 不再用匹配字段值覆盖，避免空匹配值把回填结果清掉
           const targetValue = record?.[lookup.targetField];
-          if (targetValue !== undefined && targetValue !== null) {
+          if (targetValue !== undefined && targetValue !== null && targetValue !== '') {
             row = { ...filled, [dataIndex]: targetValue };
           }
         }
@@ -757,15 +816,17 @@ export function EnhancedSubTableField(props: EnhancedSubTableFieldProps) {
       setPickerState(null);
       setSelectedRowKeys([]);
     },
-    [api, belongsToIndexes, dataSourceKey, enhancedColumns],
+    [api, belongsToIndexes, dataSourceKey, enhancedColumns, mappedTargetColumns],
   );
 
-  // 原生下拉直接选择关联记录 → 取回完整记录并自动回填映射列（选择即回填）
+  // 原生下拉直接选择关联记录 → 取回完整记录并自动回填映射列（选择即回填）。
+  // 不依赖 formValuesChange 的 changedPaths（新建列、整体写回数组等场景命中不到关联叶子路径），
+  // 改为按关联值签名变化自动检测；首次挂载只登记签名，避免覆盖已有数据。
   useEffect(() => {
-    if (!api || !assocPendingRef.current) return;
-    assocPendingRef.current = false;
+    if (!api) return;
     const assocColumns = enhancedColumns.filter((column) => isBelongsToAssociationColumn(column) && !!column.lookup);
     if (!assocColumns.length || !rows.length) return;
+    const seedingSignatures = !assocSignatureSeededRef.current;
 
     const pendingCells: Array<{
       rowIndex: number;
@@ -781,7 +842,7 @@ export function EnhancedSubTableField(props: EnhancedSubTableFieldProps) {
       for (const column of assocColumns) {
         const key = `${rowKey}:${column.dataIndex}`;
         const value = row[column.dataIndex];
-        const meta = getAssociationColumnMeta(column, dataSourceKey);
+        const meta = getAssociationFillMeta(column, dataSourceKey);
         if (!value || typeof value !== 'object' || !meta?.idField || !meta?.collectionName) continue;
         const idValue = value[meta.idField];
         if (idValue == null) continue;
@@ -791,58 +852,82 @@ export function EnhancedSubTableField(props: EnhancedSubTableFieldProps) {
           assocPasteFilledRef.current.delete(key);
           continue;
         }
+        if (seedingSignatures) {
+          // 首次挂载：只登记已有签名，不触发回填，避免覆盖历史数据
+          signatureMap.set(key, signature);
+          continue;
+        }
         if (signatureMap.get(key) === signature) continue;
         pendingCells.push({ rowIndex, column, meta, key, signature });
       }
     });
+    assocSignatureSeededRef.current = true;
     if (!pendingCells.length) return;
     for (const cell of pendingCells) {
       signatureMap.set(cell.key, cell.signature);
     }
 
-    let cancelled = false;
     (async () => {
       const updates: Array<{
         rowIndex: number;
         column: EnhancedColumnConfig;
         record: any;
         filled: Record<string, any>;
+        idField: string;
+        signature: string;
       }> = [];
       for (const cell of pendingCells) {
-        const lookup = cell.column.lookup;
-        if (!lookup) continue;
-        const recordValue = rows[cell.rowIndex]?.[cell.column.dataIndex];
-        const idValue = recordValue?.[cell.meta.idField];
-        const appends = collectLookupRecordAppends(lookup);
-        const fullRecord = await fetchAssociationRecordById(api, cell.meta, idValue, appends);
-        const record = fullRecord || recordValue;
-        const current = rowsRef.current[cell.rowIndex];
-        if (!current) continue;
-        const filled = await resolveAssociationLookupFill(
-          api,
-          dataSourceKey,
-          current,
-          lookup,
-          record,
-          enhancedColumns,
-          belongsToIndexes,
-        );
-        updates.push({ rowIndex: cell.rowIndex, column: cell.column, record, filled });
+        try {
+          const lookup = cell.column.lookup;
+          if (!lookup) continue;
+          const recordValue = rows[cell.rowIndex]?.[cell.column.dataIndex];
+          const idValue = recordValue?.[cell.meta.idField];
+          const appends = collectLookupRecordAppends(lookup, resolveAssociationMatcher(lookup));
+          const fullRecord = await fetchAssociationRecordById(api, cell.meta, idValue, appends);
+          const record = fullRecord || recordValue;
+          const current = rowsRef.current[cell.rowIndex];
+          if (!current) continue;
+          const filled = await resolveAssociationLookupFill(
+            api,
+            dataSourceKey,
+            current,
+            lookup,
+            record,
+            enhancedColumns,
+            belongsToIndexes,
+          );
+          updates.push({
+            rowIndex: cell.rowIndex,
+            column: cell.column,
+            record,
+            filled,
+            idField: cell.meta.idField,
+            signature: cell.signature,
+          });
+        } catch {
+          // 单个单元格回填失败不影响其它行
+        }
       }
-      if (cancelled) return;
+      if (!updates.length) return;
+      // 回填刚写入行数据：短时间内忽略表单回传的旧快照，避免把回填结果覆盖掉
+      suppressFormSyncUntilRef.current = Date.now() + 1500;
+      // 不能在 effect 重跑时取消在途回填：选择关联记录本身会触发一次行重同步，
+      // 若在请求返回前重跑，取消会让已经算好的回填结果被直接丢弃。
+      // 改为写入前校验行内关联记录仍是发起请求时的那一条，避免覆盖用户之后的选择。
       setRows((prev) => {
         const next = [...prev];
         for (const update of updates) {
-          if (!next[update.rowIndex]) continue;
+          const row = next[update.rowIndex];
+          if (!row) continue;
+          const value = row[update.column.dataIndex];
+          const currentId = value && typeof value === 'object' ? value[update.idField] : undefined;
+          if (String(currentId) !== update.signature) continue;
           next[update.rowIndex] = { ...update.filled, [update.column.dataIndex]: update.record };
         }
         return next;
       });
     })();
-    return () => {
-      cancelled = true;
-    };
-  }, [api, belongsToIndexes, dataSourceKey, enhancedColumns, filterTargetKey, rows]);
+  }, [api, belongsToIndexes, dataSourceKey, enhancedColumns, filterTargetKey, resolveAssociationMatcher, rows]);
 
   const pagination = useMemo(
     () =>
