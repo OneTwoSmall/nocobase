@@ -11,7 +11,7 @@ import { uid } from '@formily/shared';
 import { dayjs } from '@nocobase/utils/client';
 
 import { isBelongsToAssociationColumn } from './association';
-import { deepCloneRow } from './clone';
+import { deepCloneRow, stripRowAuditFields } from './clone';
 import { type EnhancedColumnConfig, type EnhancedSubTableRow } from './types';
 
 const NUMBER_INTERFACES = ['integer', 'number', 'bigInt', 'double', 'decimal'];
@@ -301,6 +301,11 @@ export type CopyRowOptions = {
    * 传入数组（含空数组）时只保留列出的字段，空数组即复制为一条不含数据字段的新行。
    */
   fields?: string[];
+  /**
+   * 额外的审计字段（dataIndex）。用于补充按 interface 识别出的系统字段，
+   * 覆盖字段名被自定义的情况。
+   */
+  auditFields?: string[];
 };
 
 /**
@@ -327,6 +332,9 @@ export function copyRowAt(
       }
     }
   }
+  // 复制行是一条新记录：剔除源行的创建/更新时间与创建/更新人，由服务端在创建时按本次复制写入，
+  // 避免副本沿用源行的审计信息
+  stripRowAuditFields(copied, options.auditFields);
   copied.__index__ = uid();
   copied.__is_new__ = true;
   delete copied.__is_stored__;

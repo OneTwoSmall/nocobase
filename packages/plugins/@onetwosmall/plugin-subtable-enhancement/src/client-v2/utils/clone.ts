@@ -37,6 +37,41 @@ export function deepCloneValue<T>(value: T): T {
   return value;
 }
 
+/**
+ * 复制行时必须重置的系统审计字段。
+ *
+ * 复制产生的是一条**新记录**，其创建时间与创建人应当记录“这次复制”，
+ * 而不是沿用源行的历史值。因此复制时把这些字段直接剔除，交由服务端在创建时写入；
+ * 否则子表审计信息会被源行污染（复制出来的行看起来是当初那个人那个时刻创建的）。
+ */
+export const ROW_AUDIT_FIELDS = [
+  'createdAt',
+  'updatedAt',
+  'createdBy',
+  'updatedBy',
+  'createdById',
+  'updatedById',
+] as const;
+
+/** 系统审计字段的 interface：字段名可能被自定义，interface 才是可靠标识 */
+export const ROW_AUDIT_INTERFACES = ['createdAt', 'updatedAt', 'createdBy', 'updatedBy'] as const;
+
+/**
+ * 从复制行中剔除系统审计字段（就地修改传入的副本，调用方需先做深拷贝）。
+ * extraFields 用于补充按 interface 识别出的审计字段（字段名被自定义的情况）。
+ */
+export function stripRowAuditFields<T extends Record<string, any>>(row: T, extraFields?: Iterable<string>): T {
+  for (const key of ROW_AUDIT_FIELDS) {
+    delete row[key];
+  }
+  if (extraFields) {
+    for (const key of extraFields) {
+      delete row[key];
+    }
+  }
+  return row;
+}
+
 export function deepCloneRow<T extends Record<string, any>>(row: T): T {
   return deepCloneValue(row);
 }

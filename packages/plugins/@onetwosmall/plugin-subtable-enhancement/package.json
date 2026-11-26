@@ -1,6 +1,6 @@
 {
   "name": "@onetwosmall/plugin-subtable-enhancement",
-  "version": "2.3.0-beta.6",
+  "version": "2.3.0-beta.24",
   "main": "dist/server/index.js",
   "displayName": "Sub-table: Enhanced",
   "displayName.zh-CN": "子表格：增强",

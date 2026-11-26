@@ -17,6 +17,7 @@ import {
   parsePasteText,
   removeRowAt,
 } from '../utils/paste';
+import { ROW_AUDIT_FIELDS } from '../utils/clone';
 import { createRow, type EnhancedColumnConfig, type EnhancedSubTableRow } from '../utils/types';
 
 const columns: EnhancedColumnConfig[] = [
@@ -387,6 +388,57 @@ describe('copyRowAt (复制行)', () => {
     expect(result[1]).toMatchObject({ material_code: 'M-001', __is_new__: true });
     expect(result[1].id).toBeUndefined();
     expect(result[1].__is_stored__).toBeUndefined();
+  });
+
+  it('resets system audit fields on the copy so the new record records its own creation time/user', () => {
+    const rows: EnhancedSubTableRow[] = [
+      {
+        id: 1,
+        material_code: 'M-001',
+        createdAt: '2020-01-01T00:00:00.000Z',
+        updatedAt: '2020-01-02T00:00:00.000Z',
+        createdBy: { id: 9, nickname: 'someone' },
+        updatedBy: { id: 9, nickname: 'someone' },
+        createdById: 9,
+        updatedById: 9,
+        __index__: 'a',
+      },
+    ];
+    const result = copyRowAt(rows, 0, { filterTargetKey: 'id' });
+    if (!result) throw new Error('expected copied rows');
+
+    const copied = result[1];
+    expect(copied.material_code).toBe('M-001');
+    for (const key of ROW_AUDIT_FIELDS) {
+      expect(copied[key]).toBeUndefined();
+    }
+    // 源行不被修改，历史审计信息仍保留
+    expect(rows[0].createdAt).toBe('2020-01-01T00:00:00.000Z');
+    expect(rows[0].createdById).toBe(9);
+  });
+
+  it('strips audit fields even when they are explicitly listed in copyFields', () => {
+    const rows: EnhancedSubTableRow[] = [
+      { material_code: 'M-001', createdAt: '2020-01-01T00:00:00.000Z', createdById: 9, __index__: 'a' },
+    ];
+    const result = copyRowAt(rows, 0, {
+      filterTargetKey: 'id',
+      fields: ['material_code', 'createdAt', 'createdById'],
+    });
+    if (!result) throw new Error('expected copied rows');
+    expect(result[1].material_code).toBe('M-001');
+    expect(result[1].createdAt).toBeUndefined();
+    expect(result[1].createdById).toBeUndefined();
+  });
+
+  it('strips extra audit fields passed by interface (custom frequent field names)', () => {
+    const rows: EnhancedSubTableRow[] = [
+      { material_code: 'M-001', f_custom_created: '2020-01-01T00:00:00.000Z', __index__: 'a' },
+    ];
+    const result = copyRowAt(rows, 0, { filterTargetKey: 'id', auditFields: ['f_custom_created'] });
+    if (!result) throw new Error('expected copied rows');
+    expect(result[1].material_code).toBe('M-001');
+    expect(result[1].f_custom_created).toBeUndefined();
   });
 
   it('uses sourceOverride as the live snapshot and refreshes the source row (copy-after-commit fix)', () => {

@@ -8,4 +8,5 @@
  */
 
 export * from './EnhancedSubTableColumnModel';
+export * from './EnhancedDisplaySubTableFieldModel';
 export * from './EnhancedSubTableFieldModel';

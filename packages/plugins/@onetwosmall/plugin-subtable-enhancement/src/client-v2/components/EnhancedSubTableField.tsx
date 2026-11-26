@@ -23,6 +23,7 @@ import {
   removeRowAt,
   type PasteTarget,
 } from '../utils/paste';
+import { ROW_AUDIT_INTERFACES } from '../utils/clone';
 import { recalcFormulas } from '../utils/formula';
 import {
   collectAssociationPasteTexts,
@@ -439,6 +440,20 @@ export function EnhancedSubTableField(props: EnhancedSubTableFieldProps) {
     notify.success(t('All rows deleted'));
   }, [notify, reseedIfEmpty, t]);
 
+  // 系统审计字段（按 interface 识别，兼容字段名被自定义）：复制行时必须重置，
+  // 让新记录由服务端记录本次复制的时间与操作人
+  const auditFieldIndexes = useMemo(
+    () =>
+      enhancedColumns
+        .filter(
+          (column) =>
+            typeof column.field?.interface === 'string' &&
+            (ROW_AUDIT_INTERFACES as readonly string[]).includes(column.field.interface),
+        )
+        .map((column) => column.dataIndex),
+    [enhancedColumns],
+  );
+
   const handleCopyRow = useCallback(
     (rowIdx: number) => {
       const source = rowsRef.current[rowIdx];
@@ -451,12 +466,19 @@ export function EnhancedSubTableField(props: EnhancedSubTableFieldProps) {
         const live = getCurrentValue?.();
         const liveArray = Array.isArray(live) ? live : null;
         const sourceOverride = liveArray && rowIdx >= 0 && rowIdx < liveArray.length ? liveArray[rowIdx] : undefined;
-        return copyRowAt(prev, rowIdx, { filterTargetKey, sourceOverride, fields: copyFields }) ?? prev;
+        return (
+          copyRowAt(prev, rowIdx, {
+            filterTargetKey,
+            sourceOverride,
+            fields: copyFields,
+            auditFields: auditFieldIndexes,
+          }) ?? prev
+        );
       });
       setSelectedRowKeys([]);
       notify.success(t('Row copied'));
     },
-    [copyFields, filterTargetKey, getCurrentValue, notify, t],
+    [auditFieldIndexes, copyFields, filterTargetKey, getCurrentValue, notify, t],
   );
 
   // belongsTo 关联列 dataIndex 集合：查找回填落到这些列时需写成记录对象

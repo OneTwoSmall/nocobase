@@ -34,6 +34,7 @@ export class PluginSubtableEnhancementClientV2 extends Plugin<any, Application> 
     this.flowEngine.flowSettings.registerComponentLoaders({
       FormulaEditor: () => import('./components/FormulaEditor'),
       LookupMappingEditor: () => import('./components/LookupMappingEditor'),
+      SortFieldsEditor: () => import('./components/SortFieldsEditor'),
     });
     this.flowEngine.registerModelLoaders({
       EnhancedSubTableFieldModel: {
@@ -41,6 +42,9 @@ export class PluginSubtableEnhancementClientV2 extends Plugin<any, Application> 
       },
       EnhancedSubTableColumnModel: {
         loader: () => import('./models/EnhancedSubTableColumnModel'),
+      },
+      EnhancedDisplaySubTableFieldModel: {
+        loader: () => import('./models/EnhancedDisplaySubTableFieldModel'),
       },
     });
   }

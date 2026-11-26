@@ -67,5 +67,14 @@
   "Insert field": "插入字段",
   "Field": "字段",
   "Fields": "字段",
+  "Enhanced sub-table (read-only)": "增强子表格（只读）",
+  "Default sorting": "默认排序",
+  "Sort field": "排序字段",
+  "Ascending": "升序",
+  "Descending": "降序",
+  "Add sort field": "添加排序字段",
+  "Remove sort field": "删除排序字段",
+  "Page size": "每页条数",
+  "Table height": "表格高度",
   "{{count}} cells could not be converted and were kept as text": "{{count}} 个单元格未能识别为对应字段类型，已保留原文（日期/选项等请按正确格式填写）"
 }

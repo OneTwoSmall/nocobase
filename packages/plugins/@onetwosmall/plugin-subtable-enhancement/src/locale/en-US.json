@@ -67,5 +67,14 @@
   "Insert field": "Insert field",
   "Field": "Field",
   "Fields": "Fields",
+  "Enhanced sub-table (read-only)": "Enhanced sub-table (read-only)",
+  "Default sorting": "Default sorting",
+  "Sort field": "Sort field",
+  "Ascending": "Ascending",
+  "Descending": "Descending",
+  "Add sort field": "Add sort field",
+  "Remove sort field": "Remove sort field",
+  "Page size": "Page size",
+  "Table height": "Table height",
   "{{count}} cells could not be converted and were kept as text": "{{count}} cells could not be converted to their field type and were kept as text"
 }

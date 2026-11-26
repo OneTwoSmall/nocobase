@@ -12,6 +12,7 @@ import { FormItemModel } from '@nocobase/client-v2';
 import { describe, expect, it, vi } from 'vitest';
 
 import { EnhancedSubTableColumnModel } from '../models/EnhancedSubTableColumnModel';
+import { EnhancedDisplaySubTableFieldModel } from '../models/EnhancedDisplaySubTableFieldModel';
 import { EnhancedSubTableFieldModel } from '../models/EnhancedSubTableFieldModel';
 import PluginSubtableEnhancementClientV2 from '../plugin';
 
@@ -33,10 +34,12 @@ describe('EnhancedSubTable models', () => {
     expect(registerComponentLoaders).toHaveBeenCalledWith({
       FormulaEditor: expect.any(Function),
       LookupMappingEditor: expect.any(Function),
+      SortFieldsEditor: expect.any(Function),
     });
     expect(registerModelLoaders).toHaveBeenCalledWith({
       EnhancedSubTableFieldModel: { loader: expect.any(Function) },
       EnhancedSubTableColumnModel: { loader: expect.any(Function) },
+      EnhancedDisplaySubTableFieldModel: { loader: expect.any(Function) },
     });
 
     const loaders = registerModelLoaders.mock.calls[0][0];
@@ -47,6 +50,10 @@ describe('EnhancedSubTable models', () => {
     await expect(loaders.EnhancedSubTableColumnModel.loader()).resolves.toHaveProperty(
       'EnhancedSubTableColumnModel',
       EnhancedSubTableColumnModel,
+    );
+    await expect(loaders.EnhancedDisplaySubTableFieldModel.loader()).resolves.toHaveProperty(
+      'EnhancedDisplaySubTableFieldModel',
+      EnhancedDisplaySubTableFieldModel,
     );
   });
 

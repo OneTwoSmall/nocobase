@@ -17,6 +17,7 @@ This plugin provides an enhanced sub-table field component for many-to-many (`m2
 - Lookup & fill columns: available on every editable column (including association dropdowns); type a value and press Enter (or click the magnifier to pick) to resolve a target record and fill the mapped columns; pasted values are resolved in batch, and the picker table headers show the data-source field display names
 - Cross-data-source lookup: pick any data source and target collection for lookup & fill; cross-data-source lookups fill scalar columns only, so association mappings are hidden in the editor
 - Fill on selection: choosing a record in an association dropdown column immediately fills the mapped columns, and the values are written back to the form so the cells render them right away
+- Read-only enhanced sub-table (Details block): association fields in a Details block can use a read-only sub-table with row numbers, pagination and multi-field **Default sorting**
 - Calculation rule: math.js formulas on numeric columns, recomputed live; the editor lists numeric columns by their data-source display name and inserts the matching `{{field name}}` reference for you; a special `{{__rowIndex__}}` variable exposes the current row number (1-based) for use in formulas; whether a formula cell is editable follows the column's **Display mode** (Editable / Disabled / Display only)
 - Localized UI strings (zh-CN / en-US)
 
@@ -62,6 +63,10 @@ The actions column is widened while editing and restores the configured width on
 
 Native column settings (column title, width, fixed position, field component, title field, etc.) continue to apply.
 
+
+### Read-only sub-table (Details block)
+
+In the native **Details** block, association (`m2m` / `o2m` / `mbm`) fields can use the **Enhanced sub-table (read-only)** field component. Its settings include **Default sorting**: add one or more sort fields, reorder them to set the priority, and choose ascending or descending per field. Sorting is applied before pagination, affects the display only, and blank values are always placed last.
 ## How It Works
 
 1. On a create form the sub-table starts with one blank row so data entry can begin immediately; on an edit form it displays only the rows already stored. Use **Add new** to append more rows. In UI editor mode, the actions column header provides the **Fields** button to add or remove columns in real time.
