@@ -1,0 +1,30 @@
+{
+  "name": "@nocobase/plugin-auth-basic-enhancement",
+  "displayName": "Auth: Basic (with verification)",
+  "displayName.zh-CN": "认证：账号密码（含验证码）",
+  "description": "Username/password authentication with SMS or email verification code on sign-up and sign-in.",
+  "description.zh-CN": "账号密码认证，注册与登录时需通过短信或邮箱验证码校验。",
+  "version": "2.3.0-beta.24",
+  "main": "./dist/server/index.js",
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "antd": "5.x",
+    "react": "18.x",
+    "react-i18next": "^11.15.1"
+  },
+  "peerDependencies": {
+    "@nocobase/actions": "2.x",
+    "@nocobase/auth": "2.x",
+    "@nocobase/cache": "2.x",
+    "@nocobase/client": "2.x",
+    "@nocobase/client-v2": "2.x",
+    "@nocobase/database": "2.x",
+    "@nocobase/flow-engine": "2.x",
+    "@nocobase/plugin-auth": ">=0.17.0-alpha.7",
+    "@nocobase/plugin-verification": "2.x",
+    "@nocobase/server": "2.x",
+    "@nocobase/test": "2.x",
+    "@nocobase/utils": "2.x"
+  },
+  "keywords": ["Authentication"]
+}

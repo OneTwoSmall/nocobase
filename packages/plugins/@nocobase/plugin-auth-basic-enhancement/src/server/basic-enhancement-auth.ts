@@ -1,0 +1,202 @@
+/**
+ * This file is part of the NocoBase (R) project.
+ * Copyright (c) 2020-2024 NocoBase Co., Ltd.
+ * Authors: NocoBase Team.
+ *
+ * This project is dual-licensed under AGPL-3.0 and NocoBase Commercial License.
+ * For more information, please refer to: https://www.nocobase.com/agreement.
+ */
+
+import { AuthConfig } from '@nocobase/auth';
+import { Model } from '@nocobase/database';
+import { BasicAuth } from '@nocobase/plugin-auth';
+import PluginVerificationServer from '@nocobase/plugin-verification';
+import { CHANNEL_NONE, NAMESPACE, SIGN_IN_ACTION, SIGN_UP_ACTION } from '../constants';
+import type { VerificationChannel } from './channel-manager';
+import type PluginAuthBasicEnhancementServer from './plugin';
+import { getVerificationOptions, maskTarget, VerificationOptions } from './verification-options';
+
+export type SignInVerificationRequired = {
+  verificationRequired: true;
+  ticket: string;
+  channel: {
+    key: string;
+    title: string;
+    maskedTarget: string;
+  };
+};
+
+type ValidationError = Error & {
+  status?: number;
+};
+
+/**
+ * Basic username/password authentication plus a verification code for sign-up and sign-in.
+ *
+ * Sign-up: verify the code delivered to the configured channel target, then hand over to
+ * `BasicAuth.signUp()` (field/password validation + user creation). Because the receiver may not be
+ * part of the stock `signupForm` (this plugin cannot extend the Basic settings form), it is written
+ * back onto the created user when Basic did not pick it up.
+ * Sign-in: validate the password → hand back a short-lived ticket without issuing a token → the
+ * second submit (with `code` + `ticket`) verifies the code before the token is signed.
+ */
+export class BasicEnhancementAuth extends BasicAuth {
+  constructor(config: AuthConfig) {
+    super(config);
+  }
+
+  protected get plugin(): PluginAuthBasicEnhancementServer {
+    return this.ctx.app.getPlugin('auth-basic-enhancement') as PluginAuthBasicEnhancementServer;
+  }
+
+  /** Verification settings of the current authenticator (`options.public.verification`). */
+  protected get verification(): VerificationOptions {
+    return getVerificationOptions(this.authenticator.options);
+  }
+
+  /**
+   * Resolve the single active channel adapter. Throws a configuration error rather than silently
+   * skipping verification, so a misconfigured authenticator can never downgrade the flow.
+   */
+  protected getActiveChannel(): { channel: VerificationChannel; verifier: string } {
+    const ctx = this.ctx;
+    const { channel: channelKey, verifier } = this.verification;
+    if (channelKey === CHANNEL_NONE) {
+      ctx.throw(500, ctx.t('No verification channel is configured', { ns: NAMESPACE }));
+    }
+    const channel = this.plugin?.channelManager.get(channelKey);
+    if (!channel) {
+      ctx.throw(
+        500,
+        ctx.t('The {{channel}} verification channel is not available, please contact the administrator', {
+          ns: NAMESPACE,
+          channel: channelKey,
+        }),
+      );
+    }
+    if (!verifier) {
+      ctx.throw(500, ctx.t('No verifier is configured, please contact the administrator', { ns: NAMESPACE }));
+    }
+    return { channel, verifier };
+  }
+
+  /** Verify one code against the action + receiver the caller resolved. */
+  protected async verifyCode(action: string, verifier: string, receiver: string, field: string) {
+    const ctx = this.ctx;
+    if (!receiver) {
+      ctx.throw(
+        403,
+        ctx.t('Your account has no {{field}} bound, please contact the administrator', {
+          ns: NAMESPACE,
+          field,
+        }),
+      );
+    }
+    // `getBoundInfoFromCtx` of the registered verification action reads this state.
+    ctx.state.basicEnhancement = { receiver };
+    ctx.action.mergeParams({ values: { verifier } });
+
+    const verificationPlugin = ctx.app.getPlugin('verification') as PluginVerificationServer;
+    if (!verificationPlugin) {
+      ctx.throw(500, ctx.t('Verification plugin is not enabled', { ns: NAMESPACE }));
+    }
+    await verificationPlugin.verificationManager.verify(ctx, async () => undefined);
+  }
+
+  async signUp() {
+    const ctx = this.ctx;
+    const values = (ctx.action.params.values || {}) as Record<string, unknown>;
+    const config = this.verification;
+    const active = config.signUp.enabled ? this.getActiveChannel() : null;
+    if (active) {
+      const target = values[active.channel.field];
+      await this.verifyCode(
+        SIGN_UP_ACTION,
+        active.verifier,
+        target == null ? '' : String(target),
+        active.channel.field,
+      );
+    }
+
+    const user = await super.signUp();
+
+    if (active && user) {
+      const field = active.channel.field;
+      const target = values[field];
+      // `signupForm` may not include the receiver field, in which case Basic created the user without it.
+      if (target != null && target !== '' && !user.get(field)) {
+        user.set(field, String(target));
+        await user.save();
+      }
+    }
+    return user;
+  }
+
+  async signIn() {
+    const ctx = this.ctx;
+    const values = (ctx.action.params.values || {}) as Record<string, unknown>;
+
+    let user: Model;
+    try {
+      user = await this.validate();
+    } catch (err) {
+      const error = err as ValidationError;
+      ctx.throw(error.status || 401, error.message, { ...error });
+    }
+    if (!user) {
+      ctx.throw(401, {
+        message: ctx.t('User not found. Please sign in again to continue.', { ns: NAMESPACE }),
+        code: 'NOT_EXIST_USER',
+      });
+    }
+
+    const userId = Number(user.get('id'));
+    const config = this.verification;
+    if (config.signIn.enabled) {
+      const { channel, verifier } = this.getActiveChannel();
+      const target = user.get(channel.field);
+      if (!target) {
+        ctx.throw(
+          403,
+          ctx.t('Your account has no {{field}} bound, please contact the administrator', {
+            ns: NAMESPACE,
+            field: channel.field,
+          }),
+        );
+      }
+      const receiver = String(target);
+
+      if (!values.code) {
+        const ticket = await this.plugin.issueSignInTicket(userId);
+        // The HTTP layer serialises whatever this returns; the base signature only describes the
+        // token branch, so the verification handshake is returned through it explicitly.
+        return {
+          verificationRequired: true,
+          ticket,
+          channel: {
+            key: channel.key,
+            title: channel.title,
+            maskedTarget: maskTarget(receiver),
+          },
+        } as unknown as { user: Model; token: string };
+      }
+
+      const ticket = String(values.ticket || '');
+      const ticketUserId = await this.plugin.getSignInTicketUserId(ticket);
+      if (!ticketUserId || ticketUserId !== userId) {
+        ctx.throw(401, ctx.t('The verification has expired, please sign in again', { ns: NAMESPACE }));
+      }
+      await this.verifyCode(SIGN_IN_ACTION, verifier, receiver, channel.field);
+      await this.plugin.consumeSignInTicket(ticket);
+    }
+
+    const token = await this.signNewToken(userId);
+    const maxAge = await this.getSessionCookieMaxAge();
+    this.setAuthCookies(token, maxAge);
+    await this.setSessionCookies(user, maxAge);
+    return {
+      user,
+      token,
+    };
+  }
+}

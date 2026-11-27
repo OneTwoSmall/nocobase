@@ -1,0 +1,226 @@
+/**
+ * This file is part of the NocoBase (R) project.
+ * Copyright (c) 2020-2024 NocoBase Co., Ltd.
+ * Authors: NocoBase Team.
+ *
+ * This project is dual-licensed under AGPL-3.0 and NocoBase Commercial License.
+ * For more information, please refer to: https://www.nocobase.com/agreement.
+ */
+
+import { Database, Model } from '@nocobase/database';
+import VerificationPlugin from '@nocobase/plugin-verification';
+import { createMockServer, MockServer } from '@nocobase/test';
+import { AUTH_TYPE } from '../../constants';
+
+class FakeProvider {
+  constructor(
+    protected plugin: VerificationPlugin,
+    protected options: Record<string, unknown>,
+  ) {}
+
+  async send(receiver: string, data: Record<string, unknown>): Promise<void> {}
+}
+
+const SIGNUP_FORM = [
+  { field: 'username', show: true, required: true },
+  { field: 'phone', show: true, required: true },
+  { field: 'email', show: true, required: false },
+];
+
+describe('auth-basic-enhancement', () => {
+  let app: MockServer;
+  let db: Database;
+  let agent: ReturnType<MockServer['agent']>;
+  let verifier: Model;
+
+  const createAuthenticator = async (options: Record<string, unknown>) => {
+    await db.getRepository('authenticators').destroy({ filter: { name: 'basic-enhancement' } });
+    return db.getRepository('authenticators').create({
+      values: {
+        name: 'basic-enhancement',
+        authType: AUTH_TYPE,
+        enabled: true,
+        options: {
+          public: {
+            allowSignUp: true,
+            signupForm: SIGNUP_FORM,
+            ...options,
+          },
+        },
+      },
+    });
+  };
+
+  /** POST with the authenticator pinned, mirroring what the browser sends. */
+  const postAsAuthenticator = (url: string) => agent.post(url).set('X-Authenticator', 'basic-enhancement');
+
+  const sendCode = async (values: Record<string, unknown>) => {
+    return agent.resource('basicEnhancement').sendCode({
+      values: {
+        authenticator: 'basic-enhancement',
+        ...values,
+      },
+    });
+  };
+
+  const getCode = async (action: string, receiver: string) => {
+    const record = await db.getRepository('otpRecords').findOne({
+      filter: { action, receiver },
+      sort: ['-createdAt'],
+    });
+    return record?.get('code');
+  };
+
+  beforeAll(async () => {
+    app = await createMockServer({
+      plugins: ['field-sort', 'users', 'auth', 'verification', 'acl', 'auth-basic-enhancement', 'data-source-manager'],
+    });
+    db = app.db;
+    agent = app.agent();
+
+    const verificationPlugin = app.pm.get('verification') as VerificationPlugin;
+    verificationPlugin.smsOTPProviderManager.registerProvider('fake', {
+      title: 'Fake',
+      provider: FakeProvider as never,
+    });
+
+    verifier = await db.getRepository('verifiers').create({
+      values: {
+        name: 'signup-sms',
+        title: 'Sign up SMS',
+        verificationType: 'sms-otp',
+        options: {
+          provider: 'fake',
+        },
+      },
+    });
+  });
+
+  afterAll(async () => {
+    await app.destroy();
+  });
+
+  afterEach(async () => {
+    await db.getRepository('otpRecords').destroy({ truncate: true });
+    await db.getRepository('users').destroy({ truncate: true, cascade: true });
+  });
+
+  it('signs up with a valid SMS code', async () => {
+    await createAuthenticator({
+      verification: { signUp: { enabled: true }, channel: 'sms', verifier: verifier.name },
+    });
+
+    const sent = await sendCode({ action: 'signUp', receiver: '13800138000' });
+    expect(sent.status).toBe(200);
+    expect(sent.body.data.expiresAt).toBeDefined();
+
+    const code = await getCode('auth:signUp', '13800138000');
+    expect(code).toBeDefined();
+
+    const rejected = await postAsAuthenticator('/auth:signUp').send({
+      username: 'zhangsan',
+      phone: '13800138000',
+      password: 'p@ssword1',
+      confirm_password: 'p@ssword1',
+      code: '000000',
+    });
+    expect(rejected.statusCode).toBe(400);
+
+    const accepted = await postAsAuthenticator('/auth:signUp').send({
+      username: 'zhangsan',
+      phone: '13800138000',
+      password: 'p@ssword1',
+      confirm_password: 'p@ssword1',
+      code,
+    });
+    expect(accepted.statusCode).toBe(200);
+
+    const user = await db.getRepository('users').findOne({ filter: { username: 'zhangsan' } });
+    expect(user).toBeTruthy();
+    expect(user.get('phone')).toBe('13800138000');
+  });
+
+  it('skips the code when no channel is configured', async () => {
+    await createAuthenticator({
+      verification: { signUp: { enabled: true }, channel: 'none' },
+    });
+
+    const rejected = await sendCode({ action: 'signUp', receiver: '13800138001' });
+    expect(rejected.status).toBe(403);
+
+    const accepted = await postAsAuthenticator('/auth:signUp').send({
+      username: 'lisi',
+      phone: '13800138001',
+      password: 'p@ssword1',
+      confirm_password: 'p@ssword1',
+    });
+    expect(accepted.statusCode).toBe(200);
+  });
+
+  it('requires a ticket and a code to sign in', async () => {
+    await createAuthenticator({
+      verification: { signIn: { enabled: true }, channel: 'sms', verifier: verifier.name },
+    });
+
+    await postAsAuthenticator('/auth:signUp').send({
+      username: 'wangwu',
+      phone: '13800138002',
+      password: 'p@ssword1',
+      confirm_password: 'p@ssword1',
+    });
+
+    const first = await postAsAuthenticator('/auth:signIn').send({
+      account: 'wangwu',
+      password: 'p@ssword1',
+    });
+    expect(first.statusCode).toBe(200);
+    expect(first.body.data.verificationRequired).toBe(true);
+    expect(first.body.data.ticket).toBeDefined();
+    expect(first.body.data.token).toBeUndefined();
+    expect(first.body.data.channel.maskedTarget).toBe('*******8002');
+
+    const ticket = first.body.data.ticket;
+
+    const sent = await sendCode({ action: 'signIn', ticket });
+    expect(sent.status).toBe(200);
+
+    const code = await getCode('auth:signIn', '13800138002');
+    expect(code).toBeDefined();
+
+    const wrongTicket = await postAsAuthenticator('/auth:signIn').send({
+      account: 'wangwu',
+      password: 'p@ssword1',
+      code,
+      ticket: 'not-a-real-ticket',
+    });
+    expect(wrongTicket.statusCode).toBe(401);
+
+    const signedIn = await postAsAuthenticator('/auth:signIn').send({
+      account: 'wangwu',
+      password: 'p@ssword1',
+      code,
+      ticket,
+    });
+    expect(signedIn.statusCode).toBe(200);
+    expect(signedIn.body.data.token).toBeDefined();
+    expect(signedIn.body.data.user.username).toBe('wangwu');
+  });
+
+  it('rejects a channel whose adapter is not registered', async () => {
+    const mismatched = await db.getRepository('verifiers').create({
+      values: {
+        name: 'signup-email-like',
+        title: 'Mismatched',
+        verificationType: 'sms-otp',
+        options: {},
+      },
+    });
+    await createAuthenticator({
+      verification: { signUp: { enabled: true }, channel: 'email', verifier: mismatched.name },
+    });
+
+    // The email channel has no adapter registered in this plugin, so the request must fail loudly.
+    const res = await sendCode({ action: 'signUp', receiver: 'someone@example.com' });
+    expect(res.status).toBe(400);
+  });
+});
