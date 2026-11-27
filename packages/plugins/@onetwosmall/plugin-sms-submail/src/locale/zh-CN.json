@@ -6,5 +6,10 @@
   "Endpoint": "接口地址",
   "Please enter the app ID": "请输入 App ID",
   "Please enter the app key": "请输入 App Key",
-  "Please enter the project ID": "请输入模板 ID"
+  "Please enter the project ID": "请输入模板 ID",
+  "Test send": "测试发送",
+  "Sends one real SMS with the settings above, without saving.": "使用上方配置真实发送一条短信，不会保存配置。",
+  "Phone number": "手机号",
+  "Send test message": "发送测试短信",
+  "Test message sent, code: {{code}}": "测试短信已发送，验证码：{{code}}"
 }

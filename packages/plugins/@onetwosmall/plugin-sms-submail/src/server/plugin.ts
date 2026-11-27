@@ -10,6 +10,7 @@
 import PluginVerificationServer from '@nocobase/plugin-verification';
 import { InstallOptions, Plugin } from '@nocobase/server';
 import { PROVIDER_TYPE_SMS_SUBMAIL } from '../constants';
+import testSendResource from './actions/test-send';
 import SubmailProvider from './sms-submail';
 
 /**
@@ -36,6 +37,11 @@ export class PluginSmsSubmailServer extends Plugin {
   }
 
   async load() {
+    // `testSend` powers the "Test send" button in the provider settings drawer. Root-only: it sends a
+    // real message using credentials supplied in the request, so it must not be reachable by others.
+    this.app.resourceManager.define(testSendResource);
+    this.app.acl.allow('smsSubmail', 'testSend', 'root');
+
     // Plugin load order is not guaranteed, so fall back to `afterLoad` when `verification` is not
     // loaded yet — by then every plugin has been initialised and requests are still rejected.
     if (this.app.getPlugin('verification')) {
