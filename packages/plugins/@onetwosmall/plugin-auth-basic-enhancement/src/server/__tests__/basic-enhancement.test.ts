@@ -86,7 +86,7 @@ describe('auth-basic-enhancement', () => {
         'verification',
         'acl',
         'error-handler',
-        'auth-basic-enhancement',
+        '@onetwosmall/plugin-auth-basic-enhancement',
         'data-source-manager',
       ],
     });
@@ -120,7 +120,9 @@ describe('auth-basic-enhancement', () => {
     await db.getRepository('users').destroy({ truncate: true, cascade: true });
     FakeProvider.sent.length = 0;
     // `memory` counters live inside the plugin instance, so dropping it clears every throttle window.
-    (app.pm.get('auth-basic-enhancement') as unknown as { throttleCounter?: unknown }).throttleCounter = undefined;
+    (
+      app.pm.get('@onetwosmall/plugin-auth-basic-enhancement') as unknown as { throttleCounter?: unknown }
+    ).throttleCounter = undefined;
   });
 
   it('signs up with a valid SMS code', async () => {

@@ -1,5 +1,5 @@
 {
-  "name": "@nocobase/plugin-auth-basic-enhancement",
+  "name": "@onetwosmall/plugin-auth-basic-enhancement",
   "displayName": "Auth: Basic (with verification)",
   "displayName.zh-CN": "认证：账号密码（含验证码）",
   "description": "Username/password authentication with SMS or email verification code on sign-up and sign-in.",
@@ -26,5 +26,7 @@
     "@nocobase/test": "2.x",
     "@nocobase/utils": "2.x"
   },
-  "keywords": ["Authentication"]
+  "keywords": [
+    "Authentication"
+  ]
 }
