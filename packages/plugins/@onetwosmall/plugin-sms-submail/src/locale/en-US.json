@@ -1,0 +1,15 @@
+{
+  "Submail SMS": "Submail SMS",
+  "App ID": "App ID",
+  "App Key": "App Key",
+  "Project ID": "Project ID",
+  "Endpoint": "Endpoint",
+  "Please enter the app ID": "Please enter the app ID",
+  "Please enter the app key": "Please enter the app key",
+  "Please enter the project ID": "Please enter the project ID",
+  "Test send": "Test send",
+  "Sends one real SMS with the settings above, without saving.": "Sends one real SMS with the settings above, without saving.",
+  "Phone number": "Phone number",
+  "Send test message": "Send test message",
+  "Test message sent, code: {{code}}": "Test message sent, code: {{code}}"
+}
