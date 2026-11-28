@@ -12,6 +12,7 @@ import { Model } from '@nocobase/database';
 import { BasicAuth } from '@nocobase/plugin-auth';
 import PluginVerificationServer from '@nocobase/plugin-verification';
 import { CHANNEL_NONE, NAMESPACE, SIGN_IN_ACTION, SIGN_UP_ACTION } from '../constants';
+import { assertSignupFieldsAvailable } from './availability';
 import type { VerificationChannel } from './channel-manager';
 import type PluginAuthBasicEnhancementServer from './plugin';
 import { getVerificationOptions, maskTarget, VerificationOptions } from './verification-options';
@@ -148,32 +149,11 @@ export class BasicEnhancementAuth extends BasicAuth {
 
   /**
    * Reject a taken username / email / phone before the code is verified, so the visitor keeps a valid code and
-   * gets a precise message instead of a database error after the code has been spent.
+   * gets a precise message instead of a database error after the code has been spent. The target itself is also
+   * checked when the code is requested; a username only exists at submit time, hence the second check here.
    */
   protected async assertSignupAvailable(values: Record<string, unknown>) {
-    const ctx = this.ctx;
-    const collection = ctx.db.getCollection('users');
-    const labels: Record<string, string> = { username: 'Username', email: 'Email', phone: 'Phone' };
-    for (const field of Object.keys(labels)) {
-      const value = values[field];
-      if (value == null || value === '') {
-        continue;
-      }
-      // Only unique columns are checked; a non-unique field may legitimately repeat.
-      if (!collection?.getField(field)?.options?.unique) {
-        continue;
-      }
-      const existing = await ctx.db.getRepository('users').findOne({ filter: { [field]: String(value) } });
-      if (existing) {
-        ctx.throw(
-          400,
-          ctx.t('This {{field}} is already registered, please use another one', {
-            ns: NAMESPACE,
-            field: ctx.t(labels[field], { ns: NAMESPACE }),
-          }),
-        );
-      }
-    }
+    await assertSignupFieldsAvailable(this.ctx, values);
   }
 
   async signUp() {

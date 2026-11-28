@@ -9,6 +9,7 @@
 
 import { Context, Next } from '@nocobase/actions';
 import { CHANNEL_NONE, NAMESPACE, SIGN_IN_ACTION, SIGN_UP_ACTION } from '../../constants';
+import { assertSignupFieldsAvailable } from '../availability';
 import { getVerificationOptions } from '../verification-options';
 import type PluginAuthBasicEnhancementServer from '../plugin';
 
@@ -101,6 +102,10 @@ async function sendCode(ctx: Context, next: Next) {
     if (valid !== true) {
       ctx.throw(400, typeof valid === 'string' ? valid : ctx.t('Invalid verification target', { ns: NAMESPACE }));
     }
+
+    // Report a taken target before an SMS is paid for: a sign-up code is only delivered to a value that can
+    // still be registered. The username is unknown here, so it is checked again when the form is submitted.
+    await assertSignupFieldsAvailable(ctx, { [channel.field]: receiver });
   }
 
   ctx.body = await channel.send(ctx, {
