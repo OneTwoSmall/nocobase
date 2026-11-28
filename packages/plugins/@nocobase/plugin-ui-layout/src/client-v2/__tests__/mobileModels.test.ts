@@ -12,6 +12,7 @@ import {
   APIClient,
   BaseLayoutModel,
   ChildPageModel,
+  FlowPage,
   KeepAlive,
   linkageSetMenuItemProps,
   menuLinkageRules,
@@ -3406,6 +3407,62 @@ describe('plugin-ui-layout mobile models', () => {
     expect(styleText).toMatch(/\.nb-ui-layout-mobile-page-slot\s*>\s*div\s*>\s*div\s*>\s*\[data-has-float-menu\]/);
   });
 
+  it('should keep the mobile route page stretched when UI configuration is enabled', async () => {
+    const restoreBreakpoint = mockDesktopBreakpoint();
+    writeMobileFlowSettingsPreference(false);
+
+    const route = { id: 1, type: NocoBaseDesktopRouteType.flowPage, title: 'Home', schemaUid: 'home-page' };
+    const routeRepository = { listAccessible: () => [route], getRouteBySchemaUid: () => route };
+
+    try {
+      renderMobileLayoutWithRouteRepository(routeRepository, {
+        initialEntries: ['/v/mobile/home-page'],
+        // Embedded views mount the route page inside a scrollable body.
+        outletElement: React.createElement(
+          'div',
+          { style: { flex: 1, overflowY: 'auto' } },
+          React.createElement(FlowPage, { parentId: 'home-page', pageModelClass: 'MobileRootPageModel' }),
+        ),
+        beforeRender: ({ flowEngine }) => {
+          flowEngine.registerModels({ MobileRootPageModel });
+          flowEngine.context.defineProperty('view', { value: { type: 'embed', inputArgs: {} } });
+          flowEngine.context.defineProperty('pageActive', { value: { value: true } });
+          flowEngine.createModel({ uid: 'home-page', use: RouteModel });
+          const page = flowEngine.createModel<MobileRootPageModel>({
+            uid: 'mobile-page',
+            use: MobileRootPageModel,
+            parentId: 'home-page',
+            subKey: 'page',
+          });
+          vi.spyOn(page, 'renderFirstTab').mockImplementation(() =>
+            React.createElement(
+              'section',
+              {
+                'aria-label': 'Existing block',
+                'data-has-float-menu': flowEngine.context.flowSettingsEnabled || undefined,
+              },
+              React.createElement('div', { className: 'nb-ui-layout-mobile-surface' }, 'Embedded page'),
+            ),
+          );
+          vi.spyOn(flowEngine, 'loadOrCreateModel').mockResolvedValue(page);
+        },
+      });
+
+      const block = await screen.findByRole('region', { name: 'Existing block' });
+      expect(block.closest('[data-has-float-menu]')).toBeNull();
+
+      fireEvent.click(screen.getByTestId('ui-editor-button'));
+      await waitFor(() => {
+        const block = screen.getByRole('region', { name: 'Existing block' });
+        expect(block).toHaveAttribute('data-has-float-menu', 'true');
+        expect(block.parentElement?.closest('[data-has-float-menu]')).toHaveStyle({ height: '100%' });
+        expect(block).not.toHaveStyle({ height: '100%' });
+      });
+    } finally {
+      restoreBreakpoint();
+    }
+  });
+
   it('should keep the layout content route host inside mobile page routes', async () => {
     renderMobileLayoutWithRouteRepository(
       {
@@ -4264,6 +4321,65 @@ describe('plugin-ui-layout mobile models', () => {
       ['home-page', true],
       ['reports-page', false],
     ]);
+  });
+
+  it('should keep a directly linked hidden mobile page reachable instead of redirecting to the first visible page', async () => {
+    const events: string[] = [];
+    const routes: NocoBaseDesktopRoute[] = [
+      {
+        id: 1,
+        type: NocoBaseDesktopRouteType.flowPage,
+        title: 'Home',
+        schemaUid: 'home-page',
+        sort: 10,
+      },
+      {
+        id: 2,
+        type: NocoBaseDesktopRouteType.flowPage,
+        title: 'Hidden',
+        schemaUid: 'hidden-page',
+        hideInMenu: true,
+        sort: 20,
+      },
+    ];
+    let layoutModel: MobileLayoutModel | undefined;
+    const routeRepository: MobileRouteRepositoryForTest = {
+      listAccessible: vi.fn(() => routes),
+      isAccessibleLoaded: vi.fn(() => true),
+      ensureAccessibleLoaded: vi.fn(async () => routes),
+    };
+
+    const renderResult = renderMobileLayoutWithRouteRepository(routeRepository, {
+      initialEntries: ['/v/mobile/hidden-page'],
+      outletElement: React.createElement(
+        React.Fragment,
+        null,
+        React.createElement(MobileRoutePageProbe, {
+          events,
+          getModel: () => {
+            if (!layoutModel) {
+              throw new Error('Mobile layout model is not ready.');
+            }
+            return layoutModel;
+          },
+        }),
+        React.createElement(MobileCurrentPathProbe),
+      ),
+      beforeRender: (model) => {
+        layoutModel = model;
+      },
+    });
+
+    await waitFor(() => {
+      expect(routeRepository.ensureAccessibleLoaded).toHaveBeenCalled();
+    });
+
+    await waitFor(() => {
+      const visiblePaths = Array.from(renderResult.container.querySelectorAll('[data-testid="mobile-current-path"]'))
+        .filter((element) => !element.closest('div[style*="display: none"]'))
+        .map((element) => element.textContent);
+      expect(visiblePaths).toEqual(['/v/mobile/hidden-page']);
+    });
   });
 
   it('should read mobile link routes from url with href fallback', () => {
