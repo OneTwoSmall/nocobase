@@ -7,7 +7,7 @@
  * For more information, please refer to: https://www.nocobase.com/agreement.
  */
 
-import { Cache } from '@nocobase/cache';
+import { Cache, Counter } from '@nocobase/cache';
 import PluginVerificationServer from '@nocobase/plugin-verification';
 import { InstallOptions, Plugin } from '@nocobase/server';
 import { tval } from '@nocobase/utils';
@@ -23,6 +23,22 @@ export class PluginAuthBasicEnhancementServer extends Plugin {
   readonly channelManager = new VerificationChannelManager();
 
   private ticketCache?: Cache;
+
+  private sendCodeCounter?: Counter;
+
+  /**
+   * Quota for the public send-code action. `memory` counters live inside this instance, so dropping the reference
+   * (as the tests do) clears every window.
+   */
+  async getSendCodeCounter(): Promise<Counter> {
+    if (!this.sendCodeCounter) {
+      this.sendCodeCounter = await this.app.cacheManager.createCounter(
+        { name: 'basicEnhancementSendCode', prefix: 'auth-basic-enhancement:send-code' },
+        this.app.lockManager,
+      );
+    }
+    return this.sendCodeCounter;
+  }
 
   private async getTicketCache(): Promise<Cache> {
     if (!this.ticketCache) {
