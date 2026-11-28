@@ -1,0 +1,36 @@
+/**
+ * This file is part of the NocoBase (R) project.
+ * Copyright (c) 2020-2024 NocoBase Co., Ltd.
+ * Authors: NocoBase Team.
+ *
+ * This project is dual-licensed under AGPL-3.0 and NocoBase Commercial License.
+ * For more information, please refer to: https://www.nocobase.com/agreement.
+ */
+
+// @ts-ignore
+import { name } from '../package.json';
+
+/** Auth type registered on the server and matched by the client forms. */
+export const AUTH_TYPE = 'basic-enhancement';
+
+/** Server-side i18n namespace (kept as the package name, same as other plugins). */
+export const NAMESPACE = name;
+
+/** Client-side i18n namespace (`src/locale/*.json`). */
+export const CLIENT_NAMESPACE = 'auth-basic-enhancement';
+
+/** Verification scene used to filter selectable verifiers in the admin form. */
+export const VERIFICATION_SCENE = 'auth-basic-enhancement';
+
+export const CHANNEL_NONE = 'none';
+export const CHANNEL_SMS = 'sms';
+export const CHANNEL_EMAIL = 'email';
+
+export const SIGN_UP_ACTION = 'auth:signUp';
+export const SIGN_IN_ACTION = 'auth:signIn';
+
+/** Public endpoint that delivers a verification code for sign-up / sign-in. */
+export const SEND_CODE_ACTION = 'basicEnhancement:sendCode';
+
+/** Lifetime of the sign-in verification ticket (5 minutes). */
+export const TICKET_TTL_MS = 5 * 60 * 1000;
