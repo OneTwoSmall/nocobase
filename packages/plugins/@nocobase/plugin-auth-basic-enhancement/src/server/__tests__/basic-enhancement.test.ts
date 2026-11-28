@@ -80,6 +80,7 @@ describe('auth-basic-enhancement', () => {
         'auth-sms',
         'verification',
         'acl',
+        'error-handler',
         'auth-basic-enhancement',
         'data-source-manager',
       ],
@@ -237,5 +238,75 @@ describe('auth-basic-enhancement', () => {
     // The email channel has no adapter registered in this plugin, so the request must fail loudly.
     const res = await sendCode({ action: 'signUp', receiver: 'someone@example.com' });
     expect(res.status).toBe(400);
+  });
+
+  it('keeps the code usable when the username is already taken', async () => {
+    await createAuthenticator({
+      verification: { signUp: { enabled: true }, channel: 'sms', verifier: verifier.name },
+    });
+    await db.getRepository('users').create({
+      values: { username: 'zhangsan', phone: '13800138011', password: 'p@ssword1' },
+    });
+
+    await sendCode({ action: 'signUp', receiver: '13800138012' });
+    const code = await getCode('auth:signUp', '13800138012');
+    expect(code).toBeDefined();
+
+    const duplicated = await postAsAuthenticator('/auth:signUp').send({
+      username: 'zhangsan',
+      phone: '13800138012',
+      password: 'p@ssword1',
+      confirm_password: 'p@ssword1',
+      code,
+    });
+    expect(duplicated.statusCode).toBe(400);
+    expect(duplicated.body.errors[0].message).toMatch(/already registered|已被注册/);
+
+    // The taken username is rejected before the code is verified, so the same code still signs up.
+    const accepted = await postAsAuthenticator('/auth:signUp').send({
+      username: 'zhaoliu',
+      phone: '13800138012',
+      password: 'p@ssword1',
+      confirm_password: 'p@ssword1',
+      code,
+    });
+    expect(accepted.statusCode).toBe(200);
+
+    const record = await db.getRepository('otpRecords').findOne({
+      filter: { action: 'auth:signUp', receiver: '13800138012' },
+    });
+    expect(record.get('status')).toBe(1);
+  });
+
+  it('keeps the code usable when the sign-up payload is rejected', async () => {
+    await createAuthenticator({
+      verification: { signUp: { enabled: true }, channel: 'sms', verifier: verifier.name },
+    });
+
+    await sendCode({ action: 'signUp', receiver: '13800138013' });
+    const code = await getCode('auth:signUp', '13800138013');
+
+    const mismatch = await postAsAuthenticator('/auth:signUp').send({
+      username: 'sunqi',
+      phone: '13800138013',
+      password: 'p@ssword1',
+      confirm_password: 'p@ssword2',
+      code,
+    });
+    expect(mismatch.statusCode).toBe(400);
+
+    const record = await db.getRepository('otpRecords').findOne({
+      filter: { action: 'auth:signUp', receiver: '13800138013' },
+    });
+    expect(record.get('status')).toBe(0);
+
+    const accepted = await postAsAuthenticator('/auth:signUp').send({
+      username: 'sunqi',
+      phone: '13800138013',
+      password: 'p@ssword1',
+      confirm_password: 'p@ssword1',
+      code,
+    });
+    expect(accepted.statusCode).toBe(200);
   });
 });

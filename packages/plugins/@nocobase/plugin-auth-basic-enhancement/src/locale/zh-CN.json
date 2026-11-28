@@ -67,5 +67,6 @@
   "Please don't retry in {{time}} seconds": "验证码已发送，请在 {{time}} 秒后重试",
   "Not a valid cellphone number, please re-enter": "手机号无效，请重新输入",
   "You are trying so frequently, please slow down": "操作过于频繁，请稍后再试",
-  "Verification send failed, please try later or contact to administrator": "验证码发送失败，请稍后重试或联系管理员"
+  "Verification send failed, please try later or contact to administrator": "验证码发送失败，请稍后重试或联系管理员",
+  "This {{field}} is already registered, please use another one": "该{{field}}已被注册，请更换一个"
 }
