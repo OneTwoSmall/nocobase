@@ -6,6 +6,10 @@
   "description.zh-CN": "账号密码认证，注册与登录时需通过短信或邮箱验证码校验。",
   "version": "2.3.0-beta.24",
   "main": "./dist/server/index.js",
+  "files": [
+    "dist",
+    "client-v2.js"
+  ],
   "license": "Apache-2.0",
   "devDependencies": {
     "antd": "5.x",
