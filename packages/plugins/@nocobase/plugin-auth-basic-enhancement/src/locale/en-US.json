@@ -68,5 +68,6 @@
   "Not a valid cellphone number, please re-enter": "Not a valid cellphone number, please re-enter",
   "You are trying so frequently, please slow down": "You are trying so frequently, please slow down",
   "Verification send failed, please try later or contact to administrator": "Verification send failed, please try later or contact to administrator",
-  "This {{field}} is already registered, please use another one": "This {{field}} is already registered, please use another one"
+  "This {{field}} is already registered, please use another one": "This {{field}} is already registered, please use another one",
+  "Too many requests, please try again later": "Too many requests, please try again later"
 }

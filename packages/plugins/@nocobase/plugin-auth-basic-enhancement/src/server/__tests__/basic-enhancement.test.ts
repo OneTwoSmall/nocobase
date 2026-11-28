@@ -119,7 +119,10 @@ describe('auth-basic-enhancement', () => {
     await db.getRepository('otpRecords').destroy({ truncate: true });
     await db.getRepository('users').destroy({ truncate: true, cascade: true });
     FakeProvider.sent.length = 0;
+    // `memory` counters live inside the plugin instance, so dropping it clears every throttle window.
+    (app.pm.get('auth-basic-enhancement') as unknown as { sendCodeCounter?: unknown }).sendCodeCounter = undefined;
   });
+
   it('signs up with a valid SMS code', async () => {
     await createAuthenticator({
       verification: { signUp: { enabled: true }, channel: 'sms', verifier: verifier.name },
@@ -331,5 +334,39 @@ describe('auth-basic-enhancement', () => {
     expect(FakeProvider.sent).not.toContain('13800138014');
     const records = await db.getRepository('otpRecords').find({ filter: { receiver: '13800138014' } });
     expect(records.length).toBe(0);
+  });
+
+  it('throttles a client that requests too many codes', async () => {
+    await createAuthenticator({
+      verification: { signUp: { enabled: true }, channel: 'sms', verifier: verifier.name },
+    });
+
+    for (let index = 0; index < 5; index++) {
+      const allowed = await sendCode({ action: 'signUp', receiver: `1390000000${index}` });
+      expect(allowed.status).toBe(200);
+    }
+
+    const blocked = await sendCode({ action: 'signUp', receiver: '13900000009' });
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.errors[0].message).toMatch(/Too many requests|请求过于频繁/);
+  });
+
+  it('counts a rejected target against the quota', async () => {
+    await createAuthenticator({
+      verification: { signUp: { enabled: true }, channel: 'sms', verifier: verifier.name },
+    });
+    const takenPhones = ['13900000011', '13900000012', '13900000013', '13900000014', '13900000015'];
+    for (const [index, phone] of takenPhones.entries()) {
+      await db.getRepository('users').create({ values: { username: `taken-${index}`, phone, password: 'p@ssword1' } });
+    }
+
+    for (const phone of takenPhones) {
+      const rejected = await sendCode({ action: 'signUp', receiver: phone });
+      expect(rejected.status).toBe(400);
+    }
+
+    // A free number is now rejected by the per-IP quota, which proves the 400 responses were counted too.
+    const blocked = await sendCode({ action: 'signUp', receiver: '13900000019' });
+    expect(blocked.status).toBe(429);
   });
 });
