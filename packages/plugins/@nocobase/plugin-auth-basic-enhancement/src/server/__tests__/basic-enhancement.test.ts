@@ -73,7 +73,16 @@ describe('auth-basic-enhancement', () => {
 
   beforeAll(async () => {
     app = await createMockServer({
-      plugins: ['field-sort', 'users', 'auth', 'verification', 'acl', 'auth-basic-enhancement', 'data-source-manager'],
+      plugins: [
+        'field-sort',
+        'users',
+        'auth',
+        'auth-sms',
+        'verification',
+        'acl',
+        'auth-basic-enhancement',
+        'data-source-manager',
+      ],
     });
     db = app.db;
     agent = app.agent();
@@ -204,6 +213,12 @@ describe('auth-basic-enhancement', () => {
     expect(signedIn.statusCode).toBe(200);
     expect(signedIn.body.data.token).toBeDefined();
     expect(signedIn.body.data.user.username).toBe('wangwu');
+
+    // The code record is consumed on success, which also covers `onActionComplete` being reached.
+    const record = await db.getRepository('otpRecords').findOne({
+      filter: { action: 'auth:signIn', receiver: '13800138002' },
+    });
+    expect(record.get('status')).toBe(1);
   });
 
   it('rejects a channel whose adapter is not registered', async () => {

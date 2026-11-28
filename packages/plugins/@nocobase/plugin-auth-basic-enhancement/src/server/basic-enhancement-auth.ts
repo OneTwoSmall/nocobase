@@ -80,8 +80,14 @@ export class BasicEnhancementAuth extends BasicAuth {
     return { channel, verifier };
   }
 
-  /** Verify one code against the action + receiver the caller resolved. */
-  protected async verifyCode(action: string, verifier: string, receiver: string, field: string) {
+  /**
+   * Verify one code against the action + receiver the caller resolved.
+   *
+   * The verification is driven directly instead of through `verificationManager.verify()`: that path looks the
+   * action up in a global registry keyed by `auth:signIn` / `auth:signUp`, and `@nocobase/plugin-auth-sms`
+   * already registers `auth:signIn` there with its own binding, so two auth plugins cannot both own the key.
+   */
+  protected async verifyCode(action: string, verifier: string, receiver: string, field: string, userId?: number) {
     const ctx = this.ctx;
     if (!receiver) {
       ctx.throw(
@@ -92,15 +98,34 @@ export class BasicEnhancementAuth extends BasicAuth {
         }),
       );
     }
-    // `getBoundInfoFromCtx` of the registered verification action reads this state.
-    ctx.state.basicEnhancement = { receiver };
-    ctx.action.mergeParams({ values: { verifier } });
 
-    const verificationPlugin = ctx.app.getPlugin('verification') as PluginVerificationServer;
+    const verificationPlugin = ctx.app.getPlugin('verification') as PluginVerificationServer | undefined;
     if (!verificationPlugin) {
       ctx.throw(500, ctx.t('Verification plugin is not enabled', { ns: NAMESPACE }));
     }
-    await verificationPlugin.verificationManager.verify(ctx, async () => undefined);
+    const { verificationManager } = verificationPlugin;
+    const verifierRecord = await verificationManager.getVerifier(verifier);
+    if (!verifierRecord) {
+      ctx.throw(400, ctx.t('Verifier not found, please contact the administrator', { ns: NAMESPACE }));
+    }
+
+    const Verification = verificationManager.getVerification(String(verifierRecord.get('verificationType')));
+    const verification = new Verification({ ctx, verifier: verifierRecord, options: verifierRecord.options });
+    const boundInfo = { uuid: receiver };
+    await verification.validateBoundInfo(boundInfo);
+
+    const values = (ctx.action.params.values || {}) as Record<string, unknown>;
+    const [resource, actionName] = action.split(':');
+    // Sign-up verifies before the user exists; the OTP implementation only needs the bound receiver.
+    const verifyUserId = userId ?? 0;
+    const verifyResult = await verification.verify({
+      resource,
+      action: actionName,
+      userId: verifyUserId,
+      boundInfo,
+      verifyParams: { code: values.code },
+    });
+    await verification.onActionComplete({ userId: verifyUserId, verifyResult });
   }
 
   async signUp() {
@@ -186,7 +211,7 @@ export class BasicEnhancementAuth extends BasicAuth {
       if (!ticketUserId || ticketUserId !== userId) {
         ctx.throw(401, ctx.t('The verification has expired, please sign in again', { ns: NAMESPACE }));
       }
-      await this.verifyCode(SIGN_IN_ACTION, verifier, receiver, channel.field);
+      await this.verifyCode(SIGN_IN_ACTION, verifier, receiver, channel.field, userId);
       await this.plugin.consumeSignInTicket(ticket);
     }
 
