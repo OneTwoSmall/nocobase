@@ -120,7 +120,7 @@ describe('auth-basic-enhancement', () => {
     await db.getRepository('users').destroy({ truncate: true, cascade: true });
     FakeProvider.sent.length = 0;
     // `memory` counters live inside the plugin instance, so dropping it clears every throttle window.
-    (app.pm.get('auth-basic-enhancement') as unknown as { sendCodeCounter?: unknown }).sendCodeCounter = undefined;
+    (app.pm.get('auth-basic-enhancement') as unknown as { throttleCounter?: unknown }).throttleCounter = undefined;
   });
 
   it('signs up with a valid SMS code', async () => {
@@ -368,5 +368,45 @@ describe('auth-basic-enhancement', () => {
     // A free number is now rejected by the per-IP quota, which proves the 400 responses were counted too.
     const blocked = await sendCode({ action: 'signUp', receiver: '13900000019' });
     expect(blocked.status).toBe(429);
+  });
+
+  it('throttles repeated wrong passwords for one account', async () => {
+    await createAuthenticator({ verification: { channel: 'none' } });
+    await db.getRepository('users').create({
+      values: { username: 'guess-me', phone: '13800138020', password: 'p@ssword1' },
+    });
+
+    for (let index = 0; index < 10; index++) {
+      const rejected = await postAsAuthenticator('/auth:signIn').send({
+        account: 'guess-me',
+        password: 'wrong-password',
+      });
+      expect(rejected.statusCode).toBe(401);
+    }
+
+    const blocked = await postAsAuthenticator('/auth:signIn').send({ account: 'guess-me', password: 'wrong-password' });
+    expect(blocked.statusCode).toBe(429);
+    expect(blocked.body.errors[0].message).toMatch(/Too many failed attempts|失败次数过多/);
+  });
+
+  it('a correct password clears the failure counter', async () => {
+    await createAuthenticator({ verification: { channel: 'none' } });
+    await db.getRepository('users').create({
+      values: { username: 'clear-me', phone: '13800138021', password: 'p@ssword1' },
+    });
+
+    for (let index = 0; index < 5; index++) {
+      await postAsAuthenticator('/auth:signIn').send({ account: 'clear-me', password: 'wrong-password' });
+    }
+    const accepted = await postAsAuthenticator('/auth:signIn').send({ account: 'clear-me', password: 'p@ssword1' });
+    expect(accepted.statusCode).toBe(200);
+
+    for (let index = 0; index < 5; index++) {
+      const rejected = await postAsAuthenticator('/auth:signIn').send({
+        account: 'clear-me',
+        password: 'wrong-password',
+      });
+      expect(rejected.statusCode).toBe(401);
+    }
   });
 });

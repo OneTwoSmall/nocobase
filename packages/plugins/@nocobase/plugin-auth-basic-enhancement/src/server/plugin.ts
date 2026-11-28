@@ -24,20 +24,20 @@ export class PluginAuthBasicEnhancementServer extends Plugin {
 
   private ticketCache?: Cache;
 
-  private sendCodeCounter?: Counter;
+  private throttleCounter?: Counter;
 
   /**
-   * Quota for the public send-code action. `memory` counters live inside this instance, so dropping the reference
-   * (as the tests do) clears every window.
+   * Shared quota counter for the public endpoints (send-code, sign-in). `memory` counters live inside this
+   * instance, so dropping the reference (as the tests do) clears every window.
    */
-  async getSendCodeCounter(): Promise<Counter> {
-    if (!this.sendCodeCounter) {
-      this.sendCodeCounter = await this.app.cacheManager.createCounter(
-        { name: 'basicEnhancementSendCode', prefix: 'auth-basic-enhancement:send-code' },
+  async getThrottleCounter(): Promise<Counter> {
+    if (!this.throttleCounter) {
+      this.throttleCounter = await this.app.cacheManager.createCounter(
+        { name: 'basicEnhancementThrottle', prefix: 'auth-basic-enhancement:throttle' },
         this.app.lockManager,
       );
     }
-    return this.sendCodeCounter;
+    return this.throttleCounter;
   }
 
   private async getTicketCache(): Promise<Cache> {
