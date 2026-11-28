@@ -13,12 +13,17 @@ import { createMockServer, MockServer } from '@nocobase/test';
 import { AUTH_TYPE } from '../../constants';
 
 class FakeProvider {
+  /** Receivers this provider was asked to deliver to, so tests can assert nothing was sent. */
+  static sent: string[] = [];
+
   constructor(
     protected plugin: VerificationPlugin,
     protected options: Record<string, unknown>,
   ) {}
 
-  async send(receiver: string, data: Record<string, unknown>): Promise<void> {}
+  async send(receiver: string, data: Record<string, unknown>): Promise<void> {
+    FakeProvider.sent.push(receiver);
+  }
 }
 
 const SIGNUP_FORM = [
@@ -113,8 +118,8 @@ describe('auth-basic-enhancement', () => {
   afterEach(async () => {
     await db.getRepository('otpRecords').destroy({ truncate: true });
     await db.getRepository('users').destroy({ truncate: true, cascade: true });
+    FakeProvider.sent.length = 0;
   });
-
   it('signs up with a valid SMS code', async () => {
     await createAuthenticator({
       verification: { signUp: { enabled: true }, channel: 'sms', verifier: verifier.name },
@@ -308,5 +313,23 @@ describe('auth-basic-enhancement', () => {
       code,
     });
     expect(accepted.statusCode).toBe(200);
+  });
+
+  it('rejects a taken target before the code is sent', async () => {
+    await createAuthenticator({
+      verification: { signUp: { enabled: true }, channel: 'sms', verifier: verifier.name },
+    });
+    await db.getRepository('users').create({
+      values: { username: 'taken', phone: '13800138014', password: 'p@ssword1' },
+    });
+
+    const res = await sendCode({ action: 'signUp', receiver: '13800138014' });
+    expect(res.status).toBe(400);
+    expect(res.body.errors[0].message).toMatch(/already registered|已被注册/);
+
+    // Nothing was delivered and no code record was created, so the visitor is not charged for an SMS.
+    expect(FakeProvider.sent).not.toContain('13800138014');
+    const records = await db.getRepository('otpRecords').find({ filter: { receiver: '13800138014' } });
+    expect(records.length).toBe(0);
   });
 });
