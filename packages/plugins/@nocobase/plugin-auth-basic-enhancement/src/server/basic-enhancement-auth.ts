@@ -30,13 +30,19 @@ type ValidationError = Error & {
   status?: number;
 };
 
+/** A code that has been validated but not spent yet; the caller decides when to consume it. */
+type VerifiedCode = {
+  consume: () => Promise<void>;
+};
+
 /**
  * Basic username/password authentication plus a verification code for sign-up and sign-in.
  *
- * Sign-up: verify the code delivered to the configured channel target, then hand over to
- * `BasicAuth.signUp()` (field/password validation + user creation). Because the receiver may not be
- * part of the stock `signupForm` (this plugin cannot extend the Basic settings form), it is written
- * back onto the created user when Basic did not pick it up.
+ * Sign-up: reject a taken username / email / phone, verify the code delivered to the configured channel
+ * target, then hand over to `BasicAuth.signUp()` (field/password validation + user creation). The code is
+ * spent only once the account exists, so a rejected sign-up does not force the visitor to request a new one.
+ * Because the receiver may not be part of the stock `signupForm` (this plugin cannot extend the Basic settings
+ * form), it is written back onto the created user when Basic did not pick it up.
  * Sign-in: validate the password → hand back a short-lived ticket without issuing a token → the
  * second submit (with `code` + `ticket`) verifies the code before the token is signed.
  */
@@ -87,7 +93,13 @@ export class BasicEnhancementAuth extends BasicAuth {
    * action up in a global registry keyed by `auth:signIn` / `auth:signUp`, and `@nocobase/plugin-auth-sms`
    * already registers `auth:signIn` there with its own binding, so two auth plugins cannot both own the key.
    */
-  protected async verifyCode(action: string, verifier: string, receiver: string, field: string, userId?: number) {
+  protected async verifyCode(
+    action: string,
+    verifier: string,
+    receiver: string,
+    field: string,
+    userId?: number,
+  ): Promise<VerifiedCode> {
     const ctx = this.ctx;
     if (!receiver) {
       ctx.throw(
@@ -125,7 +137,43 @@ export class BasicEnhancementAuth extends BasicAuth {
       boundInfo,
       verifyParams: { code: values.code },
     });
-    await verification.onActionComplete({ userId: verifyUserId, verifyResult });
+    // Consumption is deferred: a failed sign-up (duplicate username, mismatched password …) must not burn the
+    // code, so the visitor can fix the form and resubmit within its lifetime.
+    return {
+      consume: async () => {
+        await verification.onActionComplete({ userId: verifyUserId, verifyResult });
+      },
+    };
+  }
+
+  /**
+   * Reject a taken username / email / phone before the code is verified, so the visitor keeps a valid code and
+   * gets a precise message instead of a database error after the code has been spent.
+   */
+  protected async assertSignupAvailable(values: Record<string, unknown>) {
+    const ctx = this.ctx;
+    const collection = ctx.db.getCollection('users');
+    const labels: Record<string, string> = { username: 'Username', email: 'Email', phone: 'Phone' };
+    for (const field of Object.keys(labels)) {
+      const value = values[field];
+      if (value == null || value === '') {
+        continue;
+      }
+      // Only unique columns are checked; a non-unique field may legitimately repeat.
+      if (!collection?.getField(field)?.options?.unique) {
+        continue;
+      }
+      const existing = await ctx.db.getRepository('users').findOne({ filter: { [field]: String(value) } });
+      if (existing) {
+        ctx.throw(
+          400,
+          ctx.t('This {{field}} is already registered, please use another one', {
+            ns: NAMESPACE,
+            field: ctx.t(labels[field], { ns: NAMESPACE }),
+          }),
+        );
+      }
+    }
   }
 
   async signUp() {
@@ -133,9 +181,11 @@ export class BasicEnhancementAuth extends BasicAuth {
     const values = (ctx.action.params.values || {}) as Record<string, unknown>;
     const config = this.verification;
     const active = config.signUp.enabled ? this.getActiveChannel() : null;
+    let verified: VerifiedCode | null = null;
     if (active) {
       const target = values[active.channel.field];
-      await this.verifyCode(
+      await this.assertSignupAvailable(values);
+      verified = await this.verifyCode(
         SIGN_UP_ACTION,
         active.verifier,
         target == null ? '' : String(target),
@@ -144,6 +194,10 @@ export class BasicEnhancementAuth extends BasicAuth {
     }
 
     const user = await super.signUp();
+    // The code is only spent once the account exists: every check above can still fail without a resend.
+    if (verified) {
+      await verified.consume();
+    }
 
     if (active && user) {
       const field = active.channel.field;
@@ -211,7 +265,8 @@ export class BasicEnhancementAuth extends BasicAuth {
       if (!ticketUserId || ticketUserId !== userId) {
         ctx.throw(401, ctx.t('The verification has expired, please sign in again', { ns: NAMESPACE }));
       }
-      await this.verifyCode(SIGN_IN_ACTION, verifier, receiver, channel.field, userId);
+      const verifiedCode = await this.verifyCode(SIGN_IN_ACTION, verifier, receiver, channel.field, userId);
+      await verifiedCode.consume();
       await this.plugin.consumeSignInTicket(ticket);
     }
 
