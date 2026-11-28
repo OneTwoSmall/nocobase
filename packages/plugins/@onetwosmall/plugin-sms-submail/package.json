@@ -6,6 +6,10 @@
   "description.zh-CN": "为验证插件提供 Submail 短信验证码发送能力。",
   "version": "0.1.0",
   "main": "./dist/server/index.js",
+  "files": [
+    "dist",
+    "client-v2.js"
+  ],
   "license": "Apache-2.0",
   "devDependencies": {
     "antd": "5.x",
@@ -20,5 +24,10 @@
     "@nocobase/test": "2.x",
     "@nocobase/utils": "2.x"
   },
-  "keywords": ["NocoBase", "SMS", "Submail", "Verification"]
+  "keywords": [
+    "NocoBase",
+    "SMS",
+    "Submail",
+    "Verification"
+  ]
 }
