@@ -38,7 +38,7 @@ function clientIp(ctx: Context) {
 }
 
 async function getCounter(ctx: Context) {
-  const plugin = ctx.app.getPlugin('auth-basic-enhancement') as PluginAuthBasicEnhancementServer | undefined;
+  const plugin = ctx.app.getPlugin(NAMESPACE) as PluginAuthBasicEnhancementServer | undefined;
   if (!plugin) {
     return null;
   }

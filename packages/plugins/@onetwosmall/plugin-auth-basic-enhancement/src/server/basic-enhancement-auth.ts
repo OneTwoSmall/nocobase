@@ -61,7 +61,7 @@ export class BasicEnhancementAuth extends BasicAuth {
   }
 
   protected get plugin(): PluginAuthBasicEnhancementServer {
-    return this.ctx.app.getPlugin('auth-basic-enhancement') as PluginAuthBasicEnhancementServer;
+    return this.ctx.app.getPlugin(NAMESPACE) as PluginAuthBasicEnhancementServer;
   }
 
   /** Verification settings of the current authenticator (`options.public.verification`). */

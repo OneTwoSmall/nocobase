@@ -9,10 +9,23 @@
 
 import { Plugin } from '@nocobase/client-v2';
 import PluginAuthClientV2 from '@nocobase/plugin-auth/client-v2';
-import { AUTH_TYPE } from '../constants';
+import { AUTH_TYPE, CLIENT_NAMESPACE, NAMESPACE } from '../constants';
+import enUS from '../locale/en-US.json';
+import zhCN from '../locale/zh-CN.json';
+
+/**
+ * The package lives outside the `@nocobase` scope, so the short-name alias (`auth-basic-enhancement`) is not
+ * generated for it automatically; bind the bundle under both namespaces used by this plugin.
+ */
+const LOCALE_BUNDLES: Record<string, Record<string, string>> = { 'en-US': enUS, 'zh-CN': zhCN };
 
 export class PluginAuthBasicEnhancementClient extends Plugin {
   async load() {
+    Object.entries(LOCALE_BUNDLES).forEach(([lng, bundle]) => {
+      this.app.i18n.addResourceBundle(lng, NAMESPACE, bundle, true, true);
+      this.app.i18n.addResourceBundle(lng, CLIENT_NAMESPACE, bundle, true, true);
+    });
+
     const auth = this.app.pm.get(PluginAuthClientV2) as PluginAuthClientV2;
     if (!auth) {
       return;

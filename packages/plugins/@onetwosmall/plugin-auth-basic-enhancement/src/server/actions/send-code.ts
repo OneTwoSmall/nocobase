@@ -42,7 +42,7 @@ type SendCodeValues = {
 async function sendCode(ctx: Context, next: Next) {
   const values = (ctx.action.params?.values || {}) as SendCodeValues;
   const scene = values.action === 'signIn' ? 'signIn' : 'signUp';
-  const plugin = ctx.app.getPlugin('auth-basic-enhancement') as PluginAuthBasicEnhancementServer | undefined;
+  const plugin = ctx.app.getPlugin(NAMESPACE) as PluginAuthBasicEnhancementServer | undefined;
   if (!plugin) {
     ctx.log.error('[auth-basic-enhancement] auth plugin instance is not available');
     ctx.throw(500, ctx.t(MSG_INTERNAL_UNAVAILABLE, { ns: NAMESPACE }));
