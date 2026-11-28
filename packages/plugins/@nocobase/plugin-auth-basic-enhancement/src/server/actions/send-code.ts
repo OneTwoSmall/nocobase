@@ -8,9 +8,16 @@
  */
 
 import { Context, Next } from '@nocobase/actions';
-import { CHANNEL_NONE, NAMESPACE, SIGN_IN_ACTION, SIGN_UP_ACTION } from '../../constants';
+import {
+  CHANNEL_NONE,
+  MSG_INTERNAL_UNAVAILABLE,
+  MSG_VERIFICATION_UNAVAILABLE,
+  NAMESPACE,
+  SIGN_IN_ACTION,
+  SIGN_UP_ACTION,
+} from '../../constants';
 import { assertSignupFieldsAvailable } from '../availability';
-import { assertSendCodeAllowed } from '../send-code-throttle';
+import { assertSendCodeAllowed } from '../throttle';
 import { getVerificationOptions } from '../verification-options';
 import type PluginAuthBasicEnhancementServer from '../plugin';
 
@@ -37,7 +44,8 @@ async function sendCode(ctx: Context, next: Next) {
   const scene = values.action === 'signIn' ? 'signIn' : 'signUp';
   const plugin = ctx.app.getPlugin('auth-basic-enhancement') as PluginAuthBasicEnhancementServer | undefined;
   if (!plugin) {
-    ctx.throw(500, ctx.t('Auth plugin is not enabled', { ns: NAMESPACE }));
+    ctx.log.error('[auth-basic-enhancement] auth plugin instance is not available');
+    ctx.throw(500, ctx.t(MSG_INTERNAL_UNAVAILABLE, { ns: NAMESPACE }));
   }
 
   const authenticator = await ctx.db.getRepository('authenticators').findOne({
@@ -56,13 +64,8 @@ async function sendCode(ctx: Context, next: Next) {
   }
   const channel = plugin.channelManager.get(config.channel);
   if (!channel) {
-    ctx.throw(
-      400,
-      ctx.t('The {{channel}} verification channel is not available, please contact the administrator', {
-        ns: NAMESPACE,
-        channel: config.channel,
-      }),
-    );
+    ctx.log.error(`[auth-basic-enhancement] verification channel "${config.channel}" has no adapter`);
+    ctx.throw(400, ctx.t(MSG_VERIFICATION_UNAVAILABLE, { ns: NAMESPACE }));
   }
   const verifier = await ctx.db.getRepository('verifiers').findOne({
     filter: {
@@ -70,16 +73,21 @@ async function sendCode(ctx: Context, next: Next) {
     },
   });
   if (!verifier) {
-    ctx.throw(400, ctx.t('Verifier not found, please contact the administrator', { ns: NAMESPACE }));
+    ctx.log.warn(`[auth-basic-enhancement] verifier "${config.verifier}" does not exist`);
+    ctx.throw(400, ctx.t(MSG_VERIFICATION_UNAVAILABLE, { ns: NAMESPACE }));
   }
   if (channel.verificationType && verifier.get('verificationType') !== channel.verificationType) {
-    ctx.throw(400, ctx.t('The selected verifier does not match the verification channel', { ns: NAMESPACE }));
+    ctx.log.error(
+      `[auth-basic-enhancement] verifier "${config.verifier}" type does not match channel "${config.channel}"`,
+    );
+    ctx.throw(400, ctx.t(MSG_VERIFICATION_UNAVAILABLE, { ns: NAMESPACE }));
   }
 
   let receiver: string;
   if (scene === 'signIn') {
     const userId = await plugin.getSignInTicketUserId(String(values.ticket || ''));
     if (!userId) {
+      ctx.log.warn('[auth-basic-enhancement] send-code called with an unknown or expired sign-in ticket');
       ctx.throw(401, ctx.t('The verification has expired, please sign in again', { ns: NAMESPACE }));
     }
     const user = await ctx.db.getRepository('users').findOne({ filter: { id: userId } });

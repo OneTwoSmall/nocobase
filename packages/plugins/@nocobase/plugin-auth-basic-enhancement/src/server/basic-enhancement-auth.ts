@@ -11,11 +11,19 @@ import { AuthConfig } from '@nocobase/auth';
 import { Model } from '@nocobase/database';
 import { BasicAuth } from '@nocobase/plugin-auth';
 import PluginVerificationServer from '@nocobase/plugin-verification';
-import { CHANNEL_NONE, NAMESPACE, SIGN_IN_ACTION, SIGN_UP_ACTION } from '../constants';
+import {
+  CHANNEL_NONE,
+  MSG_INTERNAL_UNAVAILABLE,
+  MSG_VERIFICATION_UNAVAILABLE,
+  NAMESPACE,
+  SIGN_IN_ACTION,
+  SIGN_UP_ACTION,
+} from '../constants';
 import { assertSignupFieldsAvailable } from './availability';
 import type { VerificationChannel } from './channel-manager';
 import type PluginAuthBasicEnhancementServer from './plugin';
 import { getVerificationOptions, maskTarget, VerificationOptions } from './verification-options';
+import { assertSignInAllowed, clearSignInFailures, recordSignInFailure } from './throttle';
 
 export type SignInVerificationRequired = {
   verificationRequired: true;
@@ -69,20 +77,17 @@ export class BasicEnhancementAuth extends BasicAuth {
     const ctx = this.ctx;
     const { channel: channelKey, verifier } = this.verification;
     if (channelKey === CHANNEL_NONE) {
-      ctx.throw(500, ctx.t('No verification channel is configured', { ns: NAMESPACE }));
+      ctx.log.error('[auth-basic-enhancement] no verification channel is configured on the authenticator');
+      ctx.throw(500, ctx.t(MSG_INTERNAL_UNAVAILABLE, { ns: NAMESPACE }));
     }
     const channel = this.plugin?.channelManager.get(channelKey);
     if (!channel) {
-      ctx.throw(
-        500,
-        ctx.t('The {{channel}} verification channel is not available, please contact the administrator', {
-          ns: NAMESPACE,
-          channel: channelKey,
-        }),
-      );
+      ctx.log.error(`[auth-basic-enhancement] verification channel "${channelKey}" has no adapter`);
+      ctx.throw(500, ctx.t(MSG_INTERNAL_UNAVAILABLE, { ns: NAMESPACE }));
     }
     if (!verifier) {
-      ctx.throw(500, ctx.t('No verifier is configured, please contact the administrator', { ns: NAMESPACE }));
+      ctx.log.error('[auth-basic-enhancement] no verifier is configured on the authenticator');
+      ctx.throw(500, ctx.t(MSG_INTERNAL_UNAVAILABLE, { ns: NAMESPACE }));
     }
     return { channel, verifier };
   }
@@ -114,12 +119,14 @@ export class BasicEnhancementAuth extends BasicAuth {
 
     const verificationPlugin = ctx.app.getPlugin('verification') as PluginVerificationServer | undefined;
     if (!verificationPlugin) {
-      ctx.throw(500, ctx.t('Verification plugin is not enabled', { ns: NAMESPACE }));
+      ctx.log.error('[auth-basic-enhancement] @nocobase/plugin-verification is not enabled');
+      ctx.throw(500, ctx.t(MSG_INTERNAL_UNAVAILABLE, { ns: NAMESPACE }));
     }
     const { verificationManager } = verificationPlugin;
     const verifierRecord = await verificationManager.getVerifier(verifier);
     if (!verifierRecord) {
-      ctx.throw(400, ctx.t('Verifier not found, please contact the administrator', { ns: NAMESPACE }));
+      ctx.log.warn(`[auth-basic-enhancement] verifier "${verifier}" does not exist`);
+      ctx.throw(400, ctx.t(MSG_VERIFICATION_UNAVAILABLE, { ns: NAMESPACE }));
     }
 
     const Verification = verificationManager.getVerification(String(verifierRecord.get('verificationType')));
@@ -131,13 +138,20 @@ export class BasicEnhancementAuth extends BasicAuth {
     const [resource, actionName] = action.split(':');
     // Sign-up verifies before the user exists; the OTP implementation only needs the bound receiver.
     const verifyUserId = userId ?? 0;
-    const verifyResult = await verification.verify({
-      resource,
-      action: actionName,
-      userId: verifyUserId,
-      boundInfo,
-      verifyParams: { code: values.code },
-    });
+    let verifyResult: unknown;
+    try {
+      verifyResult = await verification.verify({
+        resource,
+        action: actionName,
+        userId: verifyUserId,
+        boundInfo,
+        verifyParams: { code: values.code },
+      });
+    } catch (error) {
+      // A wrong / expired code is a security-relevant event: keep a trace without logging the code itself.
+      ctx.log.warn(`[auth-basic-enhancement] verification failed for ${action} (${maskTarget(receiver)})`);
+      throw error;
+    }
     // Consumption is deferred: a failed sign-up (duplicate username, mismatched password …) must not burn the
     // code, so the visitor can fix the form and resubmit within its lifetime.
     return {
@@ -164,13 +178,15 @@ export class BasicEnhancementAuth extends BasicAuth {
     let verified: VerifiedCode | null = null;
     if (active) {
       const target = values[active.channel.field];
-      await this.assertSignupAvailable(values);
+      // Verify the code before the availability checks: probing usernames / targets must cost a valid code.
+      // Nothing is consumed yet, so a taken username can still be fixed and resubmitted with the same code.
       verified = await this.verifyCode(
         SIGN_UP_ACTION,
         active.verifier,
         target == null ? '' : String(target),
         active.channel.field,
       );
+      await this.assertSignupAvailable(values);
     }
 
     const user = await super.signUp();
@@ -194,14 +210,19 @@ export class BasicEnhancementAuth extends BasicAuth {
   async signIn() {
     const ctx = this.ctx;
     const values = (ctx.action.params.values || {}) as Record<string, unknown>;
+    const account = String(values.account ?? values.email ?? '').trim();
 
+    // Password guessing is throttled before the (expensive) password check itself.
+    await assertSignInAllowed(ctx, account);
     let user: Model;
     try {
       user = await this.validate();
     } catch (err) {
+      await recordSignInFailure(ctx, account);
       const error = err as ValidationError;
       ctx.throw(error.status || 401, error.message, { ...error });
     }
+    await clearSignInFailures(ctx, account);
     if (!user) {
       ctx.throw(401, {
         message: ctx.t('User not found. Please sign in again to continue.', { ns: NAMESPACE }),

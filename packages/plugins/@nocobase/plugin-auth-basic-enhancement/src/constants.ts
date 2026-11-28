@@ -34,3 +34,10 @@ export const SEND_CODE_ACTION = 'basicEnhancement:sendCode';
 
 /** Lifetime of the sign-in verification ticket (5 minutes). */
 export const TICKET_TTL_MS = 5 * 60 * 1000;
+
+/** Returned when the plugin cannot reach the configured verifier / channel (details go to the log only). */
+export const MSG_VERIFICATION_UNAVAILABLE =
+  'The verification service is not available, please contact the administrator';
+
+/** Returned when the plugin itself is misconfigured or a dependency is missing (details go to the log only). */
+export const MSG_INTERNAL_UNAVAILABLE = 'Verification is temporarily unavailable, please try again later';

@@ -9,7 +9,7 @@
 
 import { CODE_STATUS_UNUSED, SMSOTPVerification } from '@nocobase/plugin-verification';
 import { randomInt, randomUUID } from 'crypto';
-import { CHANNEL_SMS, NAMESPACE } from '../../constants';
+import { CHANNEL_SMS, MSG_INTERNAL_UNAVAILABLE, MSG_VERIFICATION_UNAVAILABLE, NAMESPACE } from '../../constants';
 import type { VerificationChannel } from '../channel-manager';
 
 /** Verification type provided by `plugin-verification` for SMS one-time codes. */
@@ -33,7 +33,8 @@ export const smsChannel: VerificationChannel = {
       filter: { name: verifier },
     });
     if (!verifierRecord) {
-      ctx.throw(400, ctx.t('Verifier not found, please contact the administrator', { ns: NAMESPACE }));
+      ctx.log.warn(`[auth-basic-enhancement] verifier "${verifier}" does not exist`);
+      ctx.throw(400, ctx.t(MSG_VERIFICATION_UNAVAILABLE, { ns: NAMESPACE }));
     }
 
     const verification = new SMSOTPVerification({
@@ -44,7 +45,7 @@ export const smsChannel: VerificationChannel = {
     const provider = await verification.getProvider();
     if (!provider) {
       ctx.log.error(`[auth-basic-enhancement] no SMS provider for verifier (${verifier})`);
-      ctx.throw(500, ctx.t('Invalid SMS provider', { ns: NAMESPACE }));
+      ctx.throw(500, ctx.t(MSG_INTERNAL_UNAVAILABLE, { ns: NAMESPACE }));
     }
 
     const pending = await ctx.db.getRepository('otpRecords').findOne({
