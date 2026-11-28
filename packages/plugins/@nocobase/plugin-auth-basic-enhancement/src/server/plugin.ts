@@ -7,21 +7,16 @@
  * For more information, please refer to: https://www.nocobase.com/agreement.
  */
 
-import { Context } from '@nocobase/actions';
 import { Cache } from '@nocobase/cache';
 import PluginVerificationServer from '@nocobase/plugin-verification';
 import { InstallOptions, Plugin } from '@nocobase/server';
 import { tval } from '@nocobase/utils';
 import { randomUUID } from 'crypto';
-import { AUTH_TYPE, NAMESPACE, SIGN_IN_ACTION, SIGN_UP_ACTION, TICKET_TTL_MS, VERIFICATION_SCENE } from '../constants';
+import { AUTH_TYPE, NAMESPACE, TICKET_TTL_MS, VERIFICATION_SCENE } from '../constants';
 import sendCodeResource from './actions/send-code';
 import { BasicEnhancementAuth } from './basic-enhancement-auth';
 import { VerificationChannel, VerificationChannelManager } from './channel-manager';
 import { smsChannel } from './channels/sms';
-
-type BoundInfoState = {
-  receiver?: string;
-};
 
 export class PluginAuthBasicEnhancementServer extends Plugin {
   /** Channel adapters keyed by channel (`sms` ships built-in, `email` is injected by other plugins). */
@@ -74,21 +69,11 @@ export class PluginAuthBasicEnhancementServer extends Plugin {
 
     const verificationPlugin = this.app.getPlugin('verification') as PluginVerificationServer | undefined;
     if (verificationPlugin) {
-      const { verificationManager } = verificationPlugin;
-      const getBoundInfoFromCtx = (ctx: Context) => {
-        const state = (ctx.state?.basicEnhancement || {}) as BoundInfoState;
-        if (!state.receiver) {
-          ctx.throw(400, ctx.t('Missing verification target', { ns: NAMESPACE }));
-        }
-        return { uuid: state.receiver };
-      };
-      // `manual: true` keeps the generic middleware out of the way — the auth flow drives the check
-      // itself, right after the password has been validated.
-      verificationManager.registerAction(SIGN_UP_ACTION, { manual: true, getBoundInfoFromCtx });
-      verificationManager.registerAction(SIGN_IN_ACTION, { manual: true, getBoundInfoFromCtx });
-      // A single channel is active at a time and the verifier type is asserted by the adapter, so
-      // every registered verifier is selectable in this scene.
-      verificationManager.addSceneRule((scene) => scene === VERIFICATION_SCENE);
+      // A single channel is active at a time and the verifier type is asserted by the adapter, so every
+      // registered verifier is selectable in this scene. No verification action is registered here: the auth
+      // flow verifies the code itself, and `auth:signIn` / `auth:signUp` already belong to other auth plugins
+      // (`registerAction` refuses to override a key, e.g. the one `plugin-auth-sms` owns).
+      verificationPlugin.verificationManager.addSceneRule((scene) => scene === VERIFICATION_SCENE);
     } else {
       this.app.logger.warn('auth-basic-enhancement: @nocobase/plugin-verification is required');
     }

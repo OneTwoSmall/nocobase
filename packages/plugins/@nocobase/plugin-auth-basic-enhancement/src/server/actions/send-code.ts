@@ -103,9 +103,6 @@ async function sendCode(ctx: Context, next: Next) {
     }
   }
 
-  // The verification action reads the receiver from this state instead of trusting the payload.
-  ctx.state.basicEnhancement = { receiver };
-
   ctx.body = await channel.send(ctx, {
     action: scene === 'signIn' ? SIGN_IN_ACTION : SIGN_UP_ACTION,
     verifier: String(verifier.get('name')),
