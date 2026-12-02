@@ -1,0 +1,16 @@
+{
+  "Tencent Exmail": "Tencent Exmail",
+  "Tencent Exmail account": "Tencent Exmail account",
+  "Bind a Tencent Exmail mailbox": "Bind a Tencent Exmail mailbox",
+  "Generate a client specific password in the Tencent Exmail admin console (Settings - Security - Client specific password) and make sure IMAP/SMTP is enabled for the account.": "Generate a client specific password in the Tencent Exmail admin console (Settings - Security - Client specific password) and make sure IMAP/SMTP is enabled for the account.",
+  "Email address": "Email address",
+  "Client specific password": "Client specific password",
+  "Please enter a valid email address": "Please enter a valid email address",
+  "Please enter the client specific password": "Please enter the client specific password",
+  "Bind": "Bind",
+  "Bound successfully": "Bound successfully",
+  "This mailbox is already bound with another provider, unbind it first": "This mailbox is already bound with another provider, unbind it first",
+  "Tencent Exmail rejected the login, check the client specific password": "Tencent Exmail rejected the login, check the client specific password",
+  "Unable to connect to Tencent Exmail, please check the server settings": "Unable to connect to Tencent Exmail, please check the server settings",
+  "Please sign in first": "Please sign in first"
+}
