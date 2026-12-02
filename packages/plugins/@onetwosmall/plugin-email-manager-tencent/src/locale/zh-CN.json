@@ -1,0 +1,16 @@
+{
+  "Tencent Exmail": "腾讯企业邮箱",
+  "Tencent Exmail account": "腾讯企业邮箱账号",
+  "Bind a Tencent Exmail mailbox": "绑定腾讯企业邮箱账号",
+  "Generate a client specific password in the Tencent Exmail admin console (Settings - Security - Client specific password) and make sure IMAP/SMTP is enabled for the account.": "请先在腾讯企业邮箱后台（设置 - 安全 - 客户端专用密码）生成客户端专用密码，并确认账号已开启 IMAP/SMTP 服务。",
+  "Email address": "邮箱地址",
+  "Client specific password": "客户端专用密码",
+  "Please enter a valid email address": "请输入正确的邮箱地址",
+  "Please enter the client specific password": "请输入客户端专用密码",
+  "Bind": "绑定",
+  "Bound successfully": "绑定成功",
+  "This mailbox is already bound with another provider, unbind it first": "该邮箱已绑定其他服务商，请先解绑",
+  "Tencent Exmail rejected the login, check the client specific password": "腾讯企业邮箱拒绝登录，请检查客户端专用密码",
+  "Unable to connect to Tencent Exmail, please check the server settings": "无法连接腾讯企业邮箱，请检查服务器配置",
+  "Please sign in first": "请先登录"
+}

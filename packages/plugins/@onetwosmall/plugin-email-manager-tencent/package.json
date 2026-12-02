@@ -1,0 +1,39 @@
+{
+  "name": "@onetwosmall/plugin-email-manager-tencent",
+  "displayName": "Email manager: Tencent Exmail",
+  "displayName.zh-CN": "邮件管理：腾讯企业邮箱",
+  "description": "Adds Tencent Exmail (腾讯企业邮箱) as an email provider for @nocobase/plugin-email-manager: IMAP mail sync and SMTP sending.",
+  "description.zh-CN": "为 @nocobase/plugin-email-manager 增加腾讯企业邮箱服务商：基于 IMAP 同步收件与 SMTP 发信。",
+  "version": "0.1.0",
+  "main": "./dist/server/index.js",
+  "files": [
+    "dist",
+    "client-v2.js"
+  ],
+  "license": "Apache-2.0",
+  "dependencies": {
+    "imapflow": "^2.12.2",
+    "mailparser": "^3.15.0",
+    "nodemailer": "^10.0.9"
+  },
+  "devDependencies": {
+    "antd": "5.x",
+    "react": "18.x",
+    "react-i18next": "^11.15.1"
+  },
+  "peerDependencies": {
+    "@nocobase/client-v2": "2.x",
+    "@nocobase/logger": "2.x",
+    "@nocobase/plugin-email-manager": "2.x",
+    "@nocobase/server": "2.x",
+    "@nocobase/test": "2.x"
+  },
+  "keywords": [
+    "NocoBase",
+    "Mail",
+    "Tencent",
+    "Exmail",
+    "IMAP",
+    "SMTP"
+  ]
+}
