@@ -57,7 +57,7 @@ async function loadAdapter() {
     account: { id: 1, userId: 7, email: 'bob@corp.com', tokens: { password: 'secret' }, config: {} } as never,
     logger: { info() {}, warn() {}, error() {}, debug() {} } as never,
     createClient: () => client,
-    sendMail: async () => undefined,
+    sendMail: async () => ({ messageId: '<mock@corp.com>' }),
   });
   return { adapter, client };
 }

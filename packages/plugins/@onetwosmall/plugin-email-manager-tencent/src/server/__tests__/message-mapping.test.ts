@@ -8,7 +8,13 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { mapMailboxMessage, parseAttachmentId, resolveIdentityEmail } from '../message-mapping';
+import {
+  buildOutgoingCopy,
+  mapMailboxMessage,
+  parseAttachmentId,
+  parseSentCopyMailId,
+  resolveIdentityEmail,
+} from '../message-mapping';
 import { sampleMessageSource } from './fixtures';
 
 const baseParams = {
@@ -137,5 +143,60 @@ describe('parseAttachmentId', () => {
     expect(parseAttachmentId('INBOX:12:3')).toEqual({ mailbox: 'INBOX', uid: 12, index: 3 });
     expect(parseAttachmentId('已发送:7:0')).toEqual({ mailbox: '已发送', uid: 7, index: 0 });
     expect(parseAttachmentId('broken')).toBeNull();
+  });
+});
+
+describe('parseSentCopyMailId', () => {
+  it('reads the Message-ID we generated out of the id Exmail stamped on the copy', () => {
+    expect(parseSentCopyMailId('<A254F126CDEA62B1+907f09b2-cdc6-0514-6023-0fc9b49cea52@feilihua.com>')).toBe(
+      '<907f09b2-cdc6-0514-6023-0fc9b49cea52@feilihua.com>',
+    );
+    // Incoming mail keeps its own id, and an ordinary id has nothing to unfold.
+    expect(parseSentCopyMailId('<tencent_0E44F1323B1D020D1F2134FF@qq.com>')).toBeUndefined();
+    expect(parseSentCopyMailId('<plain@corp.com>')).toBeUndefined();
+    expect(parseSentCopyMailId(undefined)).toBeUndefined();
+  });
+});
+
+describe('buildOutgoingCopy', () => {
+  const params = {
+    accountEmail: 'Bob@Corp.com',
+    userId: 7,
+    identityEmails: ['bob@corp.com'],
+    fromEmail: 'bob@corp.com',
+    fromName: 'Bob',
+    mailId: '<generated@corp.com>',
+    subject: 'hello',
+    to: ['alice@example.com', 'carol@example.com'],
+    cc: 'dave@example.com',
+    replyTo: '<parent@example.com>',
+    bodyHtml: '<p>hi</p>',
+  };
+
+  it('builds the sent row the host can store before the copy exists', () => {
+    const values = buildOutgoingCopy(params);
+
+    expect(values).toMatchObject({
+      email: 'bob@corp.com',
+      mailId: '<generated@corp.com>',
+      boxType: 'out',
+      isRead: true,
+      isDraft: false,
+      from: 'bob@corp.com',
+      identityEmail: 'bob@corp.com',
+      to: 'alice@example.com,carol@example.com',
+      cc: 'dave@example.com',
+      subject: 'hello',
+      replyTo: '<parent@example.com>',
+      bodyHtml: '<p>hi</p>',
+    });
+    expect(values.rawId).toBe('');
+    expect(values.toUsers).toHaveLength(2);
+  });
+
+  it('leaves replyTo out when the message is not a reply', () => {
+    const values = buildOutgoingCopy({ ...params, replyTo: undefined });
+
+    expect(values.replyTo).toBeUndefined();
   });
 });

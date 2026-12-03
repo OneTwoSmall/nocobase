@@ -8,7 +8,7 @@
  */
 
 import nodemailer from 'nodemailer';
-import type { SendMailOptions } from 'nodemailer';
+import type { SendMailOptions, SentMessageInfo } from 'nodemailer';
 import type { ProviderLogger, ServerEndpoint } from '../types';
 
 export interface SmtpAttachment {
@@ -33,6 +33,10 @@ export interface SmtpSendParams {
   references?: string[];
   logger?: ProviderLogger;
 }
+/** Result of one SMTP send: the Message-ID that ends up on the message and on the copy Exmail stores. */
+export interface SmtpSendResult {
+  messageId: string;
+}
 
 /**
  * Sends one message through Tencent Exmail SMTP.
@@ -54,7 +58,7 @@ export async function sendSmtpMail({
   inReplyTo,
   references,
   logger,
-}: SmtpSendParams): Promise<void> {
+}: SmtpSendParams): Promise<SmtpSendResult> {
   const transporter = nodemailer.createTransport({
     host: endpoint.host,
     port: endpoint.port,
@@ -81,9 +85,11 @@ export async function sendSmtpMail({
   };
 
   try {
-    await transporter.sendMail(options);
+    const info: SentMessageInfo = await transporter.sendMail(options);
+    logger?.info('Tencent Exmail message sent', { from: from.address, to: to.join(','), messageId: info.messageId });
+
+    return { messageId: info.messageId };
   } finally {
     transporter.close();
   }
-  logger?.info('Tencent Exmail message sent', { from: from.address, to: to.join(',') });
 }

@@ -38,7 +38,7 @@ async function loadDropCopies(inboxMailIds: string[]) {
     createClient: () => {
       throw new Error('this path must not touch IMAP');
     },
-    sendMail: async () => undefined,
+    sendMail: async () => ({ messageId: '<mock@corp.com>' }),
   });
   return {
     dropCopies: (adapter as unknown as { withOutgoingCopiesDropped: DropCopies }).withOutgoingCopiesDropped.bind(
@@ -83,5 +83,66 @@ describe('withOutgoingCopiesDropped', () => {
     await dropCopies([message({ boxType: 'in' })]);
 
     expect(find).not.toHaveBeenCalled();
+  });
+});
+
+/** Heavier fake: `linkSentCopies` only needs `update` and `destroy` on top of the lookup. */
+async function loadLinkSentCopies(inboxMailIds: string[] = []) {
+  const find = vi.fn(async () => inboxMailIds.map((mailId) => ({ mailId })));
+  const update = vi.fn(async () => undefined);
+  const destroy = vi.fn(async () => undefined);
+  const { TencentExmail: Adapter } = await import('../tencent-exmail');
+  const adapter = new Adapter({
+    db: { getRepository: () => ({ find, update, destroy }) } as never,
+    account: { id: 1, userId: 7, email: 'bob@corp.com', tokens: { password: 'secret' }, config: {} } as never,
+    logger,
+    createClient: () => {
+      throw new Error('this path must not touch IMAP');
+    },
+    sendMail: async () => ({ messageId: '<mock@corp.com>' }),
+  });
+  return {
+    link: (
+      adapter as unknown as {
+        linkSentCopies: (kept: MappedMailMessage[], dropped: MappedMailMessage[]) => Promise<void>;
+      }
+    ).linkSentCopies.bind(adapter),
+    update,
+    destroy,
+  };
+}
+
+const stampedId = '<A254F126CDEA62B1+generated@corp.com>';
+const ourId = '<generated@corp.com>';
+
+describe('linkSentCopies', () => {
+  it('renames the row a send wrote to the id Exmail stamped on the copy', async () => {
+    const { link, update } = await loadLinkSentCopies();
+
+    await link([message({ boxType: 'out', rawId: 'Sent Messages:9', mailId: stampedId })], []);
+
+    expect(update).toHaveBeenCalledWith({
+      values: { mailId: stampedId },
+      filter: { email: 'bob@corp.com', userId: 7, mailId: ourId },
+      individualHooks: false,
+    });
+  });
+
+  it('removes the row when the inbox already holds the mail (mail sent to oneself)', async () => {
+    const { link, update, destroy } = await loadLinkSentCopies([stampedId]);
+
+    await link([], [message({ boxType: 'out', rawId: 'Sent Messages:9', mailId: stampedId })]);
+
+    expect(update).not.toHaveBeenCalled();
+    expect(destroy).toHaveBeenCalledWith({ filter: { email: 'bob@corp.com', userId: 7, mailId: ourId } });
+  });
+
+  it('leaves ids alone that Exmail did not stamp', async () => {
+    const { link, update, destroy } = await loadLinkSentCopies();
+
+    await link([message({ boxType: 'out', rawId: 'Sent Messages:9', mailId: '<plain@corp.com>' })], []);
+
+    expect(update).not.toHaveBeenCalled();
+    expect(destroy).not.toHaveBeenCalled();
   });
 });
