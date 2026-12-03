@@ -172,3 +172,13 @@ npx nocobase-v1 build packages/plugins/@onetwosmall/plugin-email-manager-tencent
 
 产物 `dist/` 自带 `node_modules`：`imapflow`、`mailparser`、`nodemailer` 会被打进 `dist/node_modules`（约 12.7 MB），
 部署时无需额外安装。`@nocobase/*` 依赖被排除，由宿主提供。
+
+构建会同时产出两个客户端入口：
+
+- `dist/client-v2/index.js`（`src/client-v2`）：真正的功能，邮件设置面板是 v2 的 FlowEngine block。
+- `dist/client/index.js`（`src/client`）：v1 的空实现。**必须存在**：宿主的 `pm:listEnabled` 会把所有已启用插件交给 v1 客户端，
+  只要缺少这个文件，`/admin/settings/plugin-manager` 就会报
+  `Script error for "@onetwosmall/plugin-email-manager-tencent"`（RequireJS 加载 404）。
+
+两个入口的根标记文件 `client.js` / `client-v2.js` 也必须在包内（`package.json` 的 `files` 已包含），构建时靠它们判断
+是否编译对应通道。

@@ -8,6 +8,7 @@
   "main": "./dist/server/index.js",
   "files": [
     "dist",
+    "client.js",
     "client-v2.js"
   ],
   "license": "Apache-2.0",
@@ -22,6 +23,7 @@
     "react-i18next": "^11.15.1"
   },
   "peerDependencies": {
+    "@nocobase/client": "2.x",
     "@nocobase/client-v2": "2.x",
     "@nocobase/logger": "2.x",
     "@nocobase/plugin-email-manager": "2.x",
