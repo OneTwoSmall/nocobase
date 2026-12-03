@@ -54,6 +54,98 @@ function toAddressString(users: MappedUser[]) {
 }
 
 /**
+ * Exmail stamps every message its SMTP accepts with its own id: `<SERVERID+original@host>`, where `original@host` is the
+ * Message-ID our client generated. The sent copy therefore never carries the id we know, but the original survives as the
+ * suffix, which is how a copy is matched back to the row the send wrote.
+ */
+export function parseSentCopyMailId(mailId?: string) {
+  const matched = `${mailId || ''}`.trim().match(/^<[^<>+]+(\+[^<>]+@[^<>]+)>$/);
+  return matched ? `<${matched[1].slice(1)}>` : undefined;
+}
+
+export interface OutgoingCopyParams {
+  accountEmail: string;
+  userId: number;
+  identityEmails: string[];
+  fromEmail: string;
+  fromName?: string;
+  mailId: string;
+  subject?: string;
+  to?: string | string[];
+  cc?: string | string[];
+  bcc?: string | string[];
+  replyTo?: string;
+  bodyHtml?: string;
+  date?: Date;
+}
+
+function toStringList(value?: string | string[]): string[] {
+  const items = Array.isArray(value) ? value : `${value || ''}`.split(',');
+  return items.map((item) => normalizeEmail(item)).filter(Boolean);
+}
+
+/**
+ * The `mailMessages` row of a message that was just handed to Exmail.
+ *
+ * Tencent only appends the sent copy to IMAP some seconds after it accepted the message (measured 4-41 s), so without this
+ * row the sent box stays empty until the next sync. `rawId` is empty: the copy does not exist yet, and a later sync fills
+ * the row in place once it appears.
+ */
+export function buildOutgoingCopy({
+  accountEmail,
+  userId,
+  identityEmails,
+  fromEmail,
+  fromName,
+  mailId,
+  subject,
+  to,
+  cc,
+  bcc,
+  replyTo,
+  bodyHtml,
+  date = new Date(),
+}: OutgoingCopyParams): Partial<MappedMailMessage> {
+  const toUsers = toStringList(to).map((address) => ({ name: '', address }));
+  const ccUsers = toStringList(cc).map((address) => ({ name: '', address }));
+  const bccUsers = toStringList(bcc).map((address) => ({ name: '', address }));
+  const from = normalizeEmail(fromEmail);
+  const name = `${fromName || ''}`.trim();
+
+  return {
+    email: normalizeEmail(accountEmail),
+    userId,
+    mailId,
+    rawId: '',
+    boxType: 'out',
+    isRead: true,
+    isDraft: false,
+    from,
+    identityEmail: resolveIdentityEmail({
+      accountEmail,
+      identityEmails,
+      role: 'out',
+      from,
+      toUsers,
+      ccUsers,
+      bccUsers,
+    }),
+    fromUser: { name: name && name !== from ? name : '', address: from },
+    to: toAddressString(toUsers),
+    toUsers,
+    cc: toAddressString(ccUsers),
+    ccUsers,
+    bcc: toAddressString(bccUsers),
+    bccUsers,
+    subject: subject || '',
+    ...(toFirstMessageId(replyTo) ? { replyTo: toFirstMessageId(replyTo) } : {}),
+    date,
+    relatedMessageLatestDate: date,
+    bodyText: '',
+    bodyHtml: bodyHtml || '',
+  };
+}
+/**
  * The sending identity a message belongs to. Outgoing and draft messages carry it in `From`; incoming messages are
  * matched against the account and its aliases through the recipient headers.
  */

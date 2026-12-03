@@ -26,8 +26,14 @@ import type {
 import { createImapClient, type ImapClientOptions } from './imap-client';
 import { detectMailboxRoles } from './mailbox-roles';
 import { BoundedCache } from './message-cache';
-import { normalizeContentId, normalizeEmail, parseAttachmentId } from './message-mapping';
-import { sendSmtpMail, type SmtpAttachment, type SmtpSendParams } from './smtp';
+import {
+  buildOutgoingCopy,
+  normalizeContentId,
+  normalizeEmail,
+  parseAttachmentId,
+  parseSentCopyMailId,
+} from './message-mapping';
+import { sendSmtpMail, type SmtpAttachment, type SmtpSendParams, type SmtpSendResult } from './smtp';
 import { syncTencentMailboxes } from './sync';
 import { simpleParser } from 'mailparser';
 import fs from 'fs';
@@ -89,7 +95,7 @@ export interface TencentExmailConstructorOptions {
   /** Injectable for tests; defaults to the imapflow backed client. */
   createClient?: (options: ImapClientOptions) => ImapMailClient;
   /** Injectable for tests; defaults to the nodemailer transporter. */
-  sendMail?: (params: SmtpSendParams) => Promise<void>;
+  sendMail?: (params: SmtpSendParams) => Promise<SmtpSendResult>;
 }
 
 function toStringArray(value: string | string[] | undefined) {
@@ -121,7 +127,7 @@ export class TencentExmail extends AbstractMail {
 
   private readonly createClient: (options: ImapClientOptions) => ImapMailClient;
 
-  private readonly sendMail: (params: SmtpSendParams) => Promise<void>;
+  private readonly sendMail: (params: SmtpSendParams) => Promise<SmtpSendResult>;
 
   private identities: MailIdentity[] = [];
 
@@ -233,6 +239,10 @@ export class TencentExmail extends AbstractMail {
 
   private async persistMessages(messages: MappedMailMessage[], options: TencentMailSyncOptions) {
     const kept = await this.withOutgoingCopiesDropped(messages);
+    const dropped = messages.filter((message) => !kept.includes(message));
+    if (dropped.length > 0 || kept.some((message) => message.boxType === 'out')) {
+      await this.linkSentCopies(kept, dropped);
+    }
     if (kept.length === 0) {
       return;
     }
@@ -281,6 +291,36 @@ export class TencentExmail extends AbstractMail {
       return messages;
     }
     return messages.filter((message) => !(message.boxType === 'out' && inInbox.has(String(message.mailId))));
+  }
+
+  /**
+   * Links the row a send wrote to the copy Exmail stores, and removes it when the inbox already covers the mail.
+   *
+   * Tencent rewrites the Message-ID of everything its SMTP accepts (`<SERVERID+original@host>`), so a copy never carries
+   * the id the send wrote. The original survives as the suffix: renaming the row to the copy's id makes the host update
+   * that row instead of inserting a second one.
+   */
+  private async linkSentCopies(kept: MappedMailMessage[], dropped: MappedMailMessage[]) {
+    const repository = this.db.getRepository('mailMessages');
+    const base = { email: this.account.email, userId: Number(this.account.userId) };
+    for (const message of kept) {
+      const originalId = message.boxType === 'out' ? parseSentCopyMailId(message.mailId) : undefined;
+      if (!originalId) {
+        continue;
+      }
+      await repository.update({
+        values: { mailId: message.mailId },
+        filter: { ...base, mailId: originalId },
+        individualHooks: false,
+      });
+    }
+    for (const message of dropped) {
+      const originalId = parseSentCopyMailId(message.mailId);
+      if (!originalId) {
+        continue;
+      }
+      await repository.destroy({ filter: { ...base, mailId: originalId } });
+    }
   }
 
   private async applyReadState(updates: { rawId: string; isRead: boolean }[]) {
@@ -390,7 +430,7 @@ export class TencentExmail extends AbstractMail {
       return result;
     }, []);
 
-    await this.sendMail({
+    const sent = await this.sendMail({
       endpoint: this.servers.smtp,
       user: this.account.email,
       password: this.password,
@@ -403,6 +443,51 @@ export class TencentExmail extends AbstractMail {
       inReplyTo: message.replyTo,
       references: message.referenceIds,
       logger: this.logger,
+    });
+
+    // Tencent appends the sent copy to IMAP only seconds later (measured 4-41 s), so the row written here is what makes
+    // the sent box update as soon as the send returns; the copy links itself to it in `persistMessages`.
+    await this.persistOutgoingCopy({
+      message,
+      mailId: sent.messageId,
+      fromEmail,
+      fromName: identity?.name || this.config.displayName || '',
+    });
+  }
+
+  /** Writes the `mailMessages` row of the message that was just sent. */
+  private async persistOutgoingCopy({
+    message,
+    mailId,
+    fromEmail,
+    fromName,
+  }: {
+    message: MailMessageDto;
+    mailId: string;
+    fromEmail: string;
+    fromName: string;
+  }) {
+    const values = buildOutgoingCopy({
+      accountEmail: this.account.email,
+      userId: Number(this.account.userId),
+      identityEmails: this.identities.map((item) => item.email),
+      fromEmail,
+      fromName,
+      mailId,
+      subject: message.subject,
+      to: message.to,
+      cc: message.cc,
+      replyTo: message.replyTo,
+      bodyHtml: message.body,
+    });
+    await this.createOrUpdateHostMessage({ ...values, boxType: HOST_BOX_TYPES.out });
+  }
+
+  private async createOrUpdateHostMessage(values: Partial<MailMessage<unknown>>) {
+    await AbstractMail.createOrUpdateMailMessages({
+      db: this.db,
+      messages: [values],
+      userId: Number(this.account.userId),
     });
   }
 
