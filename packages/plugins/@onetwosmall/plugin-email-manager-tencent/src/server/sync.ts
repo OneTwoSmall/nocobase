@@ -245,9 +245,6 @@ export async function syncTencentMailboxes(context: SyncContext, options: SyncOp
       logger.warn('Tencent Exmail full sync fetched nothing, keeping local messages', { email: account.email });
     }
   }
-  // Kept in `config.lastSync` so a deployment that syncs nothing can be diagnosed from the API, without the server log:
-  // `failedCount` equal to `processedCount` means the messages were fetched but could not be mapped or stored.
-  config.lastSync = { at: new Date().toISOString(), ok: true, ...progress };
   await context.saveConfig(config);
   await options.onProgress?.(progress);
   logger.info('Tencent Exmail sync end', { email: account.email, ...progress });
