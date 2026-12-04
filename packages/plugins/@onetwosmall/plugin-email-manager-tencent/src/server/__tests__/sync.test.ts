@@ -74,7 +74,7 @@ describe('syncTencentMailboxes', () => {
     const persisted = (context.persistMessages as ReturnType<typeof vi.fn>).mock.calls[0][0];
     expect(persisted.map((message: { rawId: string }) => message.rawId)).toEqual(['INBOX:1', 'INBOX:2']);
     expect(context.saveConfig).toHaveBeenCalledWith({ cursor: { in: { uidValidity: '1', lastUid: 2 } } });
-    expect(context.removeMissingMessages).toHaveBeenCalledWith(['INBOX:1', 'INBOX:2']);
+    expect(context.removeMissingMessages).toHaveBeenCalledWith(['INBOX:1', 'INBOX:2'], ['INBOX']);
     // Read state is only refreshed on incremental runs.
     expect(context.applyReadState).not.toHaveBeenCalled();
   });
@@ -141,6 +141,17 @@ describe('syncTencentMailboxes', () => {
 
     expect(progress.processedCount).toBe(0);
     expect(context.persistMessages).not.toHaveBeenCalled();
+    expect(context.removeMissingMessages).not.toHaveBeenCalled();
+  });
+
+  it('keeps local mail when a full sync fetches nothing at all', async () => {
+    // An empty answer is ambiguous - empty mailbox or an empty search window - and wiping rows the user still sees is
+    // worse than leaving them for the next run.
+    const client = createClient({ mailboxes: [{ path: 'INBOX' }], uids: [] });
+    const context = createContext(client);
+
+    await syncTencentMailboxes(context);
+
     expect(context.removeMissingMessages).not.toHaveBeenCalled();
   });
 });

@@ -47,6 +47,24 @@ describe('detectMailboxRoles', () => {
     });
   });
 
+  it('maps tenant renamed folders through the substring fallback', () => {
+    expect(
+      detectMailboxRoles([
+        { path: 'INBOX' },
+        { path: 'Sent Mail' },
+        { path: 'Copy of Drafts 2019' },
+        { path: 'Deleted Items Archive' },
+        { path: 'Spam Reports' },
+      ]),
+    ).toEqual({
+      in: 'INBOX',
+      out: 'Sent Mail',
+      draft: 'Copy of Drafts 2019',
+      trash: 'Deleted Items Archive',
+      spam: 'Spam Reports',
+    });
+  });
+
   it('keeps the first folder of a role and ignores unrelated folders', () => {
     const roles = detectMailboxRoles([{ path: 'INBOX' }, { path: 'Archive' }, { path: 'Trash' }, { path: 'My Trash' }]);
     expect(roles).toEqual({ in: 'INBOX', trash: 'Trash' });

@@ -17,10 +17,27 @@ const SPECIAL_USE_ROLES: Record<string, MailboxRole> = {
   '\\Junk': 'spam',
 };
 
+function normalizeMailboxName(name: string) {
+  return `${name || ''}`.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/**
+ * Maps a folder name to a role. Exact names win over substrings so `Drafts` never wins over a folder literally named
+ * `Draft archive`; the substring pass only exists because tenants rename folders (`Sent Mail`, `已发送邮件箱`, ...).
+ */
 function matchByName(name: string): MailboxRole | undefined {
-  const normalized = `${name || ''}`.trim().toLowerCase();
+  const normalized = normalizeMailboxName(name);
+  if (!normalized) {
+    return undefined;
+  }
   const roles = Object.keys(MAILBOX_NAME_HINTS) as MailboxRole[];
-  return roles.find((role) => MAILBOX_NAME_HINTS[role].includes(normalized));
+  const exact = roles.find((role) => MAILBOX_NAME_HINTS[role].includes(normalized));
+  if (exact) {
+    return exact;
+  }
+  return roles.find(
+    (role) => role !== 'in' && MAILBOX_NAME_HINTS[role].some((hint) => hint && normalized.includes(hint)),
+  );
 }
 
 /**
