@@ -36,7 +36,7 @@ export class PluginEmailManagerTencentServer extends Plugin {
       actions: createTencentExmailActions({ getServers: () => this.getServers() }),
     });
     // Binding is per user and always scoped to `ctx.state.currentUser`; no action here is public.
-    this.app.acl.allow('tencentExmail', ['create', 'testConnection', 'list', 'diagnose'], 'loggedIn');
+    this.app.acl.allow('tencentExmail', ['create', 'testConnection', 'list'], 'loggedIn');
     this.hideAccountSecrets();
 
     // Plugin load order is not guaranteed: fall back to `afterLoad`, by then every plugin is initialised and no

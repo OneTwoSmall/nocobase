@@ -82,11 +82,10 @@ type HostRepository = {
 
 export type HostDatabase = { getRepository(name: string): HostRepository };
 
-/** Parameters `AbstractMail.createOrUpdateMailMessages` accepts, plus the ones newer host versions understand. */
+/** Parameters `AbstractMail.createOrUpdateMailMessages` accepts, plus the `syncGeneration` newer host versions understand. */
 type HostPersistParams = Parameters<typeof AbstractMail.createOrUpdateMailMessages>[0] & {
   signal?: AbortSignal;
   syncGeneration?: string;
-  relationSnapshots?: unknown;
 };
 
 export interface TencentExmailConstructorOptions {
@@ -258,9 +257,9 @@ export class TencentExmail extends AbstractMail {
     if (options.syncGeneration) {
       params.syncGeneration = options.syncGeneration;
     }
-    // `relationSnapshots` is deliberately not forwarded: the host rolls a failed full sync back by deleting every row it
-    // recorded there, which turns one unreadable folder into an empty mailbox. Rows stay and the next run repairs the
-    // thread relations instead.
+    // The host also passes `relationSnapshots` for its own post-sync rollback; it is deliberately not forwarded, because
+    // that rollback deletes every row the run wrote - one unreadable folder would empty the mailbox. The rows stay and
+    // the next run repairs the thread relations instead.
     await AbstractMail.createOrUpdateMailMessages(params);
   }
 

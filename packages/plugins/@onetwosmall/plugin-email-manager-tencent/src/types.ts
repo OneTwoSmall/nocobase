@@ -112,12 +112,12 @@ export interface SyncOptions {
 }
 
 /**
- * Sync options plus the bookkeeping the email manager passes down when it runs a full resync. Both extra fields are
- * ignored by this provider except for being forwarded to the host when messages are stored.
+ * Sync options plus the bookkeeping the email manager passes down when it runs a full resync.
+ * `syncGeneration` is forwarded to the host so its post-sync purge keeps this run's rows. The host also hands down
+ * `relationSnapshots`, the list that purge rolls back with; it is deliberately not declared or forwarded.
  */
 export interface TencentMailSyncOptions extends SyncOptions {
   syncGeneration?: string;
-  relationSnapshots?: unknown;
 }
 
 export interface MappedUser {
