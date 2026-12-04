@@ -22,6 +22,13 @@ import type {
 const CONNECT_TIMEOUT_MS = 30 * 1000;
 const SOCKET_TIMEOUT_MS = 5 * 60 * 1000;
 
+/**
+ * Hard limit for one IMAP command. `socketTimeout` only fires when the socket goes quiet, so a command that the server
+ * answers in small pieces - or a mailbox lock that is never granted - would otherwise wait forever and keep the host's
+ * `syncing-<email>` guard held, which in turn blocks every later sync.
+ */
+const COMMAND_TIMEOUT_MS = 90 * 1000;
+
 export interface ImapClientOptions {
   endpoint: ServerEndpoint;
   user: string;
@@ -211,12 +218,18 @@ export class ImapflowMailClient implements ImapMailClient {
    */
   async downloadMessage(path: string, uid: number): Promise<Buffer> {
     return this.withMailbox(path, async () => {
+      // The whole response is consumed before returning: leaving the fetch half-read keeps imapflow's mailbox lock held
+      // and the next command on this connection then waits forever.
+      let source: Buffer | undefined;
       for await (const message of this.client.fetch(String(uid), { uid: true, source: true }, { uid: true })) {
-        if (message.source) {
-          return message.source;
+        if (!source && message.source) {
+          source = message.source;
         }
       }
-      throw new Error(`Tencent Exmail message not found: ${path} #${uid}`);
+      if (!source) {
+        throw new Error(`Tencent Exmail message not found: ${path} #${uid}`);
+      }
+      return source;
     });
   }
   private async withMailbox<T>(path: string, callback: () => Promise<T>): Promise<T> {
@@ -229,10 +242,20 @@ export class ImapflowMailClient implements ImapMailClient {
   }
 
   private async run<T>(callback: () => Promise<T>): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      return await callback();
+      return await Promise.race([
+        callback(),
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(() => reject(new Error('Tencent Exmail IMAP command timed out')), COMMAND_TIMEOUT_MS);
+        }),
+      ]);
     } catch (error) {
       throw this.decorateError(error, 'command');
+    } finally {
+      if (timer) {
+        clearTimeout(timer);
+      }
     }
   }
 

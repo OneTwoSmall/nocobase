@@ -138,75 +138,90 @@ export async function syncTencentMailboxes(context: SyncContext, options: SyncOp
     }
     scannedMailboxes += 1;
     scannedMailboxPaths.push(mailbox);
-    options.signal?.throwIfAborted();
-    const state = await client.getMailboxState(mailbox);
-    const previous = config.cursor?.[role];
-    const deltaSync = !fullSync && previous?.uidValidity === state.uidValidity;
-    const deltaFromUid = (previous?.lastUid || 0) + 1;
-    const uids = deltaSync
-      ? await client.searchUids(mailbox, { fromUid: deltaFromUid })
-      : await client.searchUids(mailbox, { since: toDate(startDate) });
-    // `UID <n>:*` is defined against the largest UID, so a shrunken mailbox can answer with a UID below the cursor.
-    const sortedUids = [...new Set(uids)]
-      .filter((uid) => !deltaSync || uid >= deltaFromUid)
-      .sort((left, right) => left - right);
-
-    progress.processedCount += sortedUids.length;
-    logger.info('Tencent Exmail mailbox sync', { mailbox, role, count: sortedUids.length, deltaSync });
-
-    for (const batch of chunk(sortedUids, FETCH_BATCH_SIZE)) {
+    try {
       options.signal?.throwIfAborted();
-      const fetched = await client.fetchMessages(mailbox, batch);
-      const mapped: MappedMailMessage[] = [];
+      const state = await client.getMailboxState(mailbox);
+      const previous = config.cursor?.[role];
+      const deltaSync = !fullSync && previous?.uidValidity === state.uidValidity;
+      const deltaFromUid = (previous?.lastUid || 0) + 1;
+      const uids = deltaSync
+        ? await client.searchUids(mailbox, { fromUid: deltaFromUid })
+        : await client.searchUids(mailbox, { since: toDate(startDate) });
+      // `UID <n>:*` is defined against the largest UID, so a shrunken mailbox can answer with a UID below the cursor.
+      const sortedUids = [...new Set(uids)]
+        .filter((uid) => !deltaSync || uid >= deltaFromUid)
+        .sort((left, right) => left - right);
 
-      for (const message of fetched) {
-        if (fullSync) {
-          seenRawIds.add(toRawId(mailbox, message.uid));
-        }
-        try {
-          mapped.push(
-            await mapMailboxMessage({
-              accountEmail: account.email,
-              userId: account.userId,
-              identityEmails: context.identityEmails,
-              role,
+      progress.processedCount += sortedUids.length;
+      logger.info('Tencent Exmail mailbox sync', { mailbox, role, count: sortedUids.length, deltaSync });
+
+      for (const batch of chunk(sortedUids, FETCH_BATCH_SIZE)) {
+        options.signal?.throwIfAborted();
+        const fetched = await client.fetchMessages(mailbox, batch);
+        const mapped: MappedMailMessage[] = [];
+
+        for (const message of fetched) {
+          if (fullSync) {
+            seenRawIds.add(toRawId(mailbox, message.uid));
+          }
+          try {
+            mapped.push(
+              await mapMailboxMessage({
+                accountEmail: account.email,
+                userId: account.userId,
+                identityEmails: context.identityEmails,
+                role,
+                mailbox,
+                uid: message.uid,
+                uidValidity: state.uidValidity,
+                flags: message.flags,
+                source: message.source,
+              }),
+            );
+          } catch (error) {
+            progress.failedCount += 1;
+            logger.warn('Tencent Exmail message parse failed', {
+              email: account.email,
               mailbox,
               uid: message.uid,
-              uidValidity: state.uidValidity,
-              flags: message.flags,
-              source: message.source,
-            }),
-          );
-        } catch (error) {
-          progress.failedCount += 1;
-          logger.warn('Tencent Exmail message parse failed', {
-            email: account.email,
-            mailbox,
-            uid: message.uid,
-            message: (error as Error)?.message,
-          });
+              message: (error as Error)?.message,
+            });
+          }
         }
+
+        if (mapped.length > 0) {
+          await context.persistMessages(mapped);
+          progress.successCount += mapped.length;
+        }
+        await options.onProgress?.(progress);
       }
 
-      if (mapped.length > 0) {
-        await context.persistMessages(mapped);
-        progress.successCount += mapped.length;
+      nextCursor[role] = {
+        uidValidity: state.uidValidity,
+        lastUid:
+          sortedUids.length > 0
+            ? Math.max(previous && deltaSync ? previous.lastUid || 0 : 0, ...sortedUids)
+            : previous && deltaSync
+              ? previous.lastUid || 0
+              : 0,
+      };
+
+      if (deltaSync) {
+        await refreshReadState({ context, role, mailbox, state, signal: options.signal });
       }
-      await options.onProgress?.(progress);
-    }
-
-    nextCursor[role] = {
-      uidValidity: state.uidValidity,
-      lastUid:
-        sortedUids.length > 0
-          ? Math.max(previous && deltaSync ? previous.lastUid || 0 : 0, ...sortedUids)
-          : previous && deltaSync
-            ? previous.lastUid || 0
-            : 0,
-    };
-
-    if (deltaSync) {
-      await refreshReadState({ context, role, mailbox, state, signal: options.signal });
+    } catch (error) {
+      // One unreadable folder must not end the run: the other folders still sync, and an aborted run is what makes the
+      // host retry and wipe again.
+      if (options.signal?.aborted) {
+        throw error;
+      }
+      progress.failedCount += 1;
+      logger.warn('Tencent Exmail mailbox sync failed', {
+        email: account.email,
+        mailbox,
+        role,
+        message: (error as Error)?.message,
+      });
     }
   }
 
