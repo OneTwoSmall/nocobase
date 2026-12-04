@@ -21,6 +21,7 @@ import type {
   ProviderLogger,
   ProviderServers,
   TencentMailSyncOptions,
+  SyncProgress,
   TencentAccountConfig,
 } from '../types';
 import { createImapClient, type ImapClientOptions } from './imap-client';
@@ -257,9 +258,9 @@ export class TencentExmail extends AbstractMail {
     if (options.syncGeneration) {
       params.syncGeneration = options.syncGeneration;
     }
-    if (options.relationSnapshots) {
-      params.relationSnapshots = options.relationSnapshots;
-    }
+    // `relationSnapshots` is deliberately not forwarded: the host rolls a failed full sync back by deleting every row it
+    // recorded there, which turns one unreadable folder into an empty mailbox. Rows stay and the next run repairs the
+    // thread relations instead.
     await AbstractMail.createOrUpdateMailMessages(params);
   }
 
@@ -385,7 +386,19 @@ export class TencentExmail extends AbstractMail {
     return deleted;
   }
 
-  async messagesSync(options: TencentMailSyncOptions = {}) {
+  /**
+   * Runs one sync.
+   *
+   * The counters are what newer host builds run on: `MailFactory.syncMail` reads `failedCount` from the result to decide
+   * whether a full resync may drop the messages missing from the snapshot, and rolls the snapshot back - deleting every
+   * row the run just wrote - when it gets nothing. The typings shipped with the host still declare `void`, so the value
+   * is cast; without it a full resync empties the mailbox seconds after filling it.
+   */
+  async messagesSync(options: TencentMailSyncOptions = {}): Promise<void> {
+    return (await this.runSync(options)) as unknown as void;
+  }
+
+  private async runSync(options: TencentMailSyncOptions): Promise<SyncProgress> {
     const client = this.createClient({
       endpoint: this.servers.imap,
       user: this.account.email,
@@ -394,7 +407,7 @@ export class TencentExmail extends AbstractMail {
     });
     await client.connect();
     try {
-      await syncTencentMailboxes(
+      return await syncTencentMailboxes(
         {
           account: {
             id: this.account.id as number,
