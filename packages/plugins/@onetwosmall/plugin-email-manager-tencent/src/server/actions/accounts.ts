@@ -310,7 +310,7 @@ export function createTencentExmailActions({ getServers }: { getServers: () => P
       report.totalMs = Date.now() - started;
     }
 
-    ctx.body = { data: report };
+    ctx.body = report;
     await next();
   };
 
