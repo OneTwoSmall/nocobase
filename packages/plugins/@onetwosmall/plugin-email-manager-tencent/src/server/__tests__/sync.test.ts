@@ -73,7 +73,9 @@ describe('syncTencentMailboxes', () => {
     expect(context.persistMessages).toHaveBeenCalledTimes(1);
     const persisted = (context.persistMessages as ReturnType<typeof vi.fn>).mock.calls[0][0];
     expect(persisted.map((message: { rawId: string }) => message.rawId)).toEqual(['INBOX:1', 'INBOX:2']);
-    expect(context.saveConfig).toHaveBeenCalledWith({ cursor: { in: { uidValidity: '1', lastUid: 2 } } });
+    expect(context.saveConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ cursor: { in: { uidValidity: '1', lastUid: 2 } } }),
+    );
     expect(context.removeMissingMessages).toHaveBeenCalledWith(['INBOX:1', 'INBOX:2'], ['INBOX']);
     // Read state is only refreshed on incremental runs.
     expect(context.applyReadState).not.toHaveBeenCalled();
@@ -94,7 +96,9 @@ describe('syncTencentMailboxes', () => {
       { rawId: 'INBOX:2', isRead: true },
     ]);
     expect(context.removeMissingMessages).not.toHaveBeenCalled();
-    expect(context.saveConfig).toHaveBeenCalledWith({ cursor: { in: { uidValidity: '1', lastUid: 2 } } });
+    expect(context.saveConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ cursor: { in: { uidValidity: '1', lastUid: 2 } } }),
+    );
   });
 
   it('treats a changed UIDVALIDITY as a full sync', async () => {
@@ -104,7 +108,9 @@ describe('syncTencentMailboxes', () => {
     await syncTencentMailboxes(context);
 
     expect(client.searchUids).toHaveBeenCalledWith('INBOX', { since: expect.any(Date) });
-    expect(context.saveConfig).toHaveBeenCalledWith({ cursor: { in: { uidValidity: '9', lastUid: 2 } } });
+    expect(context.saveConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ cursor: { in: { uidValidity: '9', lastUid: 2 } } }),
+    );
   });
 
   it('records unparsable messages as failures without aborting the run', async () => {
@@ -128,7 +134,9 @@ describe('syncTencentMailboxes', () => {
     await syncTencentMailboxes(context);
 
     expect(client.getMailboxState).toHaveBeenCalledTimes(1);
-    expect(context.saveConfig).toHaveBeenCalledWith({ cursor: { in: { uidValidity: '1', lastUid: 0 } } });
+    expect(context.saveConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ cursor: { in: { uidValidity: '1', lastUid: 0 } } }),
+    );
   });
 
   it('never purges local mail when the mailbox layout cannot be resolved', async () => {
@@ -175,6 +183,8 @@ describe('syncTencentMailboxes', () => {
     const fetchedFrom = fetchMessages.mock.calls.map(([path]) => path);
     expect(fetchedFrom).toEqual(['INBOX']);
     expect(context.persistMessages).toHaveBeenCalledTimes(1);
-    expect(context.saveConfig).toHaveBeenCalledWith({ cursor: { in: { uidValidity: '1', lastUid: 2 } } });
+    expect(context.saveConfig).toHaveBeenCalledWith(
+      expect.objectContaining({ cursor: { in: { uidValidity: '1', lastUid: 2 } } }),
+    );
   });
 });

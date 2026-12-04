@@ -11,7 +11,7 @@ import { DEFAULT_SERVERS, NAMESPACE, PROVIDER_TYPE_TENCENT_EXMAIL } from '../../
 import type { ProviderLogger, ProviderServers } from '../../types';
 import { createImapClient } from '../imap-client';
 import { detectMailboxRoles } from '../mailbox-roles';
-import { normalizeEmail } from '../message-mapping';
+import { mapMailboxMessage, normalizeEmail } from '../message-mapping';
 
 const REG_EMAIL = /^\S+@\S+\.\S+$/;
 
@@ -303,6 +303,47 @@ export function createTencentExmailActions({ getServers }: { getServers: () => P
         folders.push(entry);
       }
       report.folders = folders;
+
+      // Parse probe: the sync fetches and maps every message, so a silent mapping failure leaves the tables empty while
+      // the cursor still moves forward. Mapping the newest inbox message here surfaces that error instead of hiding it.
+      if (roles.in) {
+        try {
+          const state = await client.getMailboxState(roles.in);
+          const uids = await client.searchUids(roles.in, { fromUid: Math.max(1, (state.uidNext || 1) - 2) });
+          const newest = uids[uids.length - 1];
+          if (newest) {
+            const fetched = await client.fetchMessages(roles.in, [newest]);
+            const probe: Record<string, unknown> = { uid: newest, bytes: fetched[0]?.source?.length ?? 0 };
+            try {
+              const mapped = await mapMailboxMessage({
+                accountEmail: email,
+                userId: Number(account.userId),
+                identityEmails: [],
+                role: 'in',
+                mailbox: roles.in,
+                uid: newest,
+                uidValidity: state.uidValidity,
+                flags: fetched[0]?.flags ?? [],
+                source: fetched[0]?.source as Buffer,
+              });
+              probe.mapped = {
+                mailId: mapped.mailId,
+                rawId: mapped.rawId,
+                subject: mapped.subject,
+                userId: mapped.userId,
+                attachments: mapped.attachments.length,
+                rawIdOnRaw: mapped.raw?.id ?? null,
+              };
+            } catch (error) {
+              probe.error = (error as Error)?.message;
+              probe.stack = (error as Error)?.stack?.split('\n').slice(0, 3).join(' | ');
+            }
+            report.parseProbe = probe;
+          }
+        } catch (error) {
+          report.parseProbe = { error: (error as Error)?.message };
+        }
+      }
     } catch (error) {
       report.error = (error as Error)?.message;
     } finally {
