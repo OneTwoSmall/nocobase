@@ -4,7 +4,7 @@
   "displayName.zh-CN": "邮件管理：腾讯企业邮箱",
   "description": "Adds Tencent Exmail (腾讯企业邮箱) as an email provider for @nocobase/plugin-email-manager: IMAP mail sync and SMTP sending.",
   "description.zh-CN": "为 @nocobase/plugin-email-manager 增加腾讯企业邮箱服务商：基于 IMAP 同步收件与 SMTP 发信。",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "main": "./dist/server/index.js",
   "files": [
     "dist",
