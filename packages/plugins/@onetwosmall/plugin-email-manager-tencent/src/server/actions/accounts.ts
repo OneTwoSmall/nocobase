@@ -7,9 +7,10 @@
  * For more information, please refer to: https://www.nocobase.com/agreement.
  */
 
-import { NAMESPACE, PROVIDER_TYPE_TENCENT_EXMAIL } from '../../constants';
+import { DEFAULT_SERVERS, NAMESPACE, PROVIDER_TYPE_TENCENT_EXMAIL } from '../../constants';
 import type { ProviderLogger, ProviderServers } from '../../types';
 import { createImapClient } from '../imap-client';
+import { detectMailboxRoles } from '../mailbox-roles';
 import { normalizeEmail } from '../message-mapping';
 
 const REG_EMAIL = /^\S+@\S+\.\S+$/;
@@ -233,5 +234,85 @@ export function createTencentExmailActions({ getServers }: { getServers: () => P
     await next();
   };
 
-  return { create, testConnection, list };
+  /**
+   * Runs one bounded IMAP probe and reports every step, so a deployment that cannot sync can be diagnosed without the
+   * server log: which folders the server lists, how they map to roles, and where a step fails or stalls.
+   */
+  const diagnose = async (ctx: ActionContext, next: ActionNext) => {
+    const userId = requireUser(ctx);
+    const values = (ctx.action.params.values || {}) as { email?: string };
+    const email = normalizeEmail(values.email);
+    const account = await ctx.db.getRepository('mailAccounts').findOne({
+      filter: { userId, email, type: PROVIDER_TYPE_TENCENT_EXMAIL },
+    });
+    if (!account) {
+      ctx.throw(404, ctx.t('No Tencent Exmail account is bound to this address', { ns: NAMESPACE }));
+    }
+    const config = (account.config || {}) as { servers?: ProviderServers; cursor?: unknown; mailboxes?: unknown };
+    const password = ((account.tokens as { password?: string } | null) || {}).password;
+    if (!password) {
+      ctx.throw(400, ctx.t('Tencent Exmail account has no stored password', { ns: NAMESPACE }));
+    }
+    const logger = resolveLogger(ctx);
+    const servers = {
+      imap: { ...DEFAULT_SERVERS.imap, ...(config.servers?.imap || {}) },
+      smtp: { ...DEFAULT_SERVERS.smtp, ...(config.servers?.smtp || {}) },
+    };
+    const client = createImapClient({ endpoint: servers.imap, user: email, password, logger });
+    const started = Date.now();
+    const report: Record<string, unknown> = {
+      email,
+      cursor: config.cursor ?? null,
+      cachedMailboxes: config.mailboxes ?? null,
+      lastSync: (account.config as { lastSync?: unknown } | null)?.lastSync ?? null,
+      folders: [],
+    };
+
+    try {
+      const connectStart = Date.now();
+      await client.connect();
+      report.connectMs = Date.now() - connectStart;
+
+      const listStart = Date.now();
+      const mailboxes = await client.listMailboxes();
+      report.listMs = Date.now() - listStart;
+      report.mailboxes = mailboxes.map((mailbox) => mailbox.path);
+      const roles = detectMailboxRoles(mailboxes);
+      report.roles = roles;
+
+      const folders: Record<string, unknown>[] = [];
+      for (const [role, path] of Object.entries(roles)) {
+        const entry: Record<string, unknown> = { role, path };
+        const folderStart = Date.now();
+        try {
+          const state = await client.getMailboxState(path);
+          entry.uidValidity = state.uidValidity;
+          entry.uidNext = state.uidNext;
+          const uids = await client.searchUids(path, { fromUid: Math.max(1, (state.uidNext || 1) - 3) });
+          entry.recentUids = uids;
+          if (uids.length > 0) {
+            const fetchStart = Date.now();
+            const fetched = await client.fetchMessages(path, [uids[uids.length - 1]]);
+            entry.fetchMs = Date.now() - fetchStart;
+            entry.fetchedBytes = fetched[0]?.source?.length ?? 0;
+          }
+        } catch (error) {
+          entry.error = (error as Error)?.message;
+        }
+        entry.ms = Date.now() - folderStart;
+        folders.push(entry);
+      }
+      report.folders = folders;
+    } catch (error) {
+      report.error = (error as Error)?.message;
+    } finally {
+      await client.logout();
+      report.totalMs = Date.now() - started;
+    }
+
+    ctx.body = { data: report };
+    await next();
+  };
+
+  return { create, testConnection, list, diagnose };
 }
