@@ -154,4 +154,27 @@ describe('syncTencentMailboxes', () => {
 
     expect(context.removeMissingMessages).not.toHaveBeenCalled();
   });
+
+  it('keeps syncing the other folders when one of them fails', async () => {
+    // A folder that cannot be read must not abort the run: an aborted run is what makes the host retry, and each retry
+    // starts by clearing the account.
+    const client = createClient({ mailboxes: [{ path: 'INBOX' }, { path: 'Sent Messages' }] });
+    const search = client.searchUids as ReturnType<typeof vi.fn>;
+    const fetchMessages = client.fetchMessages as ReturnType<typeof vi.fn>;
+    client.searchUids = vi.fn(async (path: string, criteria: SearchCriteria): Promise<number[]> => {
+      if (path === 'Sent Messages') {
+        throw new Error('IMAP command timed out');
+      }
+      return search(path, criteria) as Promise<number[]>;
+    });
+    const context = createContext(client);
+
+    const progress = await syncTencentMailboxes(context);
+
+    expect(progress.failedCount).toBe(1);
+    const fetchedFrom = fetchMessages.mock.calls.map(([path]) => path);
+    expect(fetchedFrom).toEqual(['INBOX']);
+    expect(context.persistMessages).toHaveBeenCalledTimes(1);
+    expect(context.saveConfig).toHaveBeenCalledWith({ cursor: { in: { uidValidity: '1', lastUid: 2 } } });
+  });
 });
