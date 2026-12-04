@@ -68,9 +68,8 @@ export interface SyncContext {
   persistMessages(messages: MappedMailMessage[]): Promise<void>;
   /** Aligns the local read state with the flags found on the server. */
   applyReadState(updates: { rawId: string; isRead: boolean }[]): Promise<void>;
-  /** Removes messages of this account that no longer exist on the server. */
-  removeMissingMessages(rawIds: string[]): Promise<number>;
-  /** Persists the incremental sync position back to `mailAccounts.config`. */
+  /** Removes messages of this account that no longer exist on the server, limited to the mailboxes scanned by this run. */
+  removeMissingMessages(rawIds: string[], mailboxes: string[]): Promise<number>;
   /** Persists the incremental sync position back to `mailAccounts.config`. */
   saveConfig(config: TencentAccountConfig): Promise<void>;
   /** Reports the mailbox paths found on the server so folder operations can reuse them. */
@@ -120,9 +119,15 @@ export async function syncTencentMailboxes(context: SyncContext, options: SyncOp
   const startDate = options.startDate || config.startDate || getDefaultStartDate();
   const roles = detectMailboxRoles(await client.listMailboxes());
   context.onMailboxRoles?.(roles);
+  // Logged on every run: an unresolved `out` folder is the only reason the sent box can stay empty while the inbox fills.
+  logger.info('Tencent Exmail mailboxes resolved', { email: account.email, mailboxes: roles });
+  if (!roles.out) {
+    logger.warn('Tencent Exmail has no sent folder, outgoing messages will not be synced', { email: account.email });
+  }
   const seenRawIds = new Set<string>();
   const nextCursor: Partial<Record<MailboxRole, MailboxCursor>> = {};
   let scannedMailboxes = 0;
+  const scannedMailboxPaths: string[] = [];
 
   logger.info('Tencent Exmail sync start', { email: account.email, startDate, fullSync });
 
@@ -132,6 +137,7 @@ export async function syncTencentMailboxes(context: SyncContext, options: SyncOp
       continue;
     }
     scannedMailboxes += 1;
+    scannedMailboxPaths.push(mailbox);
     options.signal?.throwIfAborted();
     const state = await client.getMailboxState(mailbox);
     const previous = config.cursor?.[role];
@@ -208,16 +214,20 @@ export async function syncTencentMailboxes(context: SyncContext, options: SyncOp
   if (fullSync) {
     // The purge is the only destructive step: it removes local messages that the server no longer has. Skip it when no
     // folder could be resolved (wrong tenant layout, broken folder names) - that would otherwise delete everything -
-    // and when nothing was fetched although messages exist.
+    // and when nothing was fetched although messages exist. It is also limited to the mailboxes scanned by this run, so a
+    // folder that could not be read never deletes its local messages.
     const mailboxLayoutResolved = scannedMailboxes > 0 && Boolean(roles.in);
     if (!mailboxLayoutResolved) {
       logger.warn('Tencent Exmail full sync could not resolve the mailbox layout, skipping local purge', {
         email: account.email,
       });
-    } else if (seenRawIds.size > 0 || progress.processedCount === 0) {
-      progress.deletedCount += await context.removeMissingMessages([...seenRawIds]);
+    } else if (seenRawIds.size > 0) {
+      progress.deletedCount += await context.removeMissingMessages([...seenRawIds], scannedMailboxPaths);
     } else {
-      logger.warn('Tencent Exmail full sync fetched nothing, skipping local purge', { email: account.email });
+      // An empty full sync is ambiguous: the mailboxes may be empty, or the search may have returned nothing for a reason
+      // we cannot see (date window, server hiccup). Deleting in that case wipes a mailbox the user can still see, so the
+      // rows are kept and the next run decides again.
+      logger.warn('Tencent Exmail full sync fetched nothing, keeping local messages', { email: account.email });
     }
   }
   await context.saveConfig(config);

@@ -338,9 +338,20 @@ export class TencentExmail extends AbstractMail {
     }
   }
 
-  /** Removes local messages of this account that are no longer present on the server. */
-  private async removeMissingMessages(rawIds: string[]) {
+  /**
+   * Removes local messages of this account that are no longer present on the server.
+   *
+   * Only mailboxes scanned by this run are considered: a folder that could not be read (unresolved role, failed batch) must
+   * never delete its local messages. Rows without a `rawId` exist only locally, so they are always dropped.
+   */
+  private async removeMissingMessages(rawIds: string[], mailboxes: string[]) {
     const keep = new Set(rawIds);
+    const scanned = new Set(mailboxes);
+    const mailboxOf = (rawId: unknown) => {
+      const value = `${rawId ?? ''}`;
+      const separator = value.lastIndexOf(':');
+      return separator > 0 ? value.slice(0, separator) : '';
+    };
     const repository = this.db.getRepository('mailMessages');
     const baseFilter = { email: this.account.email, userId: this.account.userId };
     let deleted = 0;
@@ -357,7 +368,10 @@ export class TencentExmail extends AbstractMail {
       if (rows.length === 0) {
         break;
       }
-      const staleIds = rows.filter((row) => !keep.has(String(row.rawId))).map((row) => row.id);
+      const staleIds = rows
+        .filter((row) => !keep.has(String(row.rawId)))
+        .filter((row) => !row.rawId || scanned.has(mailboxOf(row.rawId)))
+        .map((row) => row.id);
       if (staleIds.length > 0) {
         await repository.destroy({ filter: { id: { $in: staleIds } } });
         deleted += staleIds.length;
@@ -393,7 +407,7 @@ export class TencentExmail extends AbstractMail {
           identityEmails: this.identityEmails,
           persistMessages: (messages) => this.persistMessages(messages, options),
           applyReadState: (updates) => this.applyReadState(updates),
-          removeMissingMessages: (rawIds) => this.removeMissingMessages(rawIds),
+          removeMissingMessages: (rawIds, mailboxes) => this.removeMissingMessages(rawIds, mailboxes),
           saveConfig: (config) => this.saveConfig(config),
           onMailboxRoles: (roles) => {
             this.detectedMailboxes = roles;
