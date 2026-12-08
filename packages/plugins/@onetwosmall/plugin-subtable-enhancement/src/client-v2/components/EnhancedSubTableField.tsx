@@ -1156,7 +1156,10 @@ export function EnhancedSubTableField(props: EnhancedSubTableFieldProps) {
       })
       .filter(Boolean) as any[];
 
-    const actionsColumn = !disabled
+    // 字段（区块）禁用时仍保留设计态操作列：表头承载「字段 / 复制 / 配置」等界面配置，
+    // 这类设计操作不应随禁用一起消失；行级数据操作（复制行 / 删除行）仍按禁用状态隐藏。
+    const showActionsColumn = !disabled || isConfigMode;
+    const actionsColumn = showActionsColumn
       ? {
           // 配置模式下操作列表头承载「字段」「复制」「配置」控件；退出后恢复为用户设置的宽度
           title: isConfigMode ? (
@@ -1173,6 +1176,8 @@ export function EnhancedSubTableField(props: EnhancedSubTableFieldProps) {
           align: 'center',
           fixed: actionsColumnFixed,
           render: (_: any, record: any, index: number) => {
+            // 禁用时只保留设计态表头：行级复制/删除属于数据操作，仍保持不可用（与原生子表格一致）
+            if (disabled) return null;
             const pageRowIdx = (currentPage - 1) * currentPageSize + index;
             return (
               <Space size={2}>
