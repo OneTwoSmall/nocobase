@@ -12,6 +12,8 @@ import { NAMESPACE, TENCENT_EXMAIL_SETTINGS_SNIPPET } from '../constants';
 import enUS from '../locale/en-US.json';
 import zhCN from '../locale/zh-CN.json';
 import { injectTencentPanelIntoMailSettings } from './models/injectMailSettingPanel';
+import { registerWorkflowCredentialVariables } from '../workflow-variables';
+import type { WorkflowVariableAppLike } from '../workflow-variables';
 
 /**
  * Contributes the Tencent Exmail binding UI.
@@ -37,6 +39,7 @@ export class PluginEmailManagerTencentClient extends Plugin {
       TencentMailSettingBlockModel: { loader: () => import('./models/TencentMailSettingBlockModel') },
     });
     this.attachToMailSettings();
+    this.registerWorkflowVariables();
 
     // Both the menu entry and its page carry the same ACL snippet, so a role only needs one entry (`pm.tencent-exmail`)
     // to reach the page: the default page snippet would otherwise be `pm.tencent-exmail.index` and require a second one.
@@ -72,6 +75,27 @@ export class PluginEmailManagerTencentClient extends Plugin {
       .catch((error: Error) => {
         console.warn('plugin-email-manager-tencent: failed to attach the Tencent Exmail panel', error?.message);
       });
+  }
+
+  /**
+   * Publishes the bound mailboxes to the workflow variable picker.
+   *
+   * Runs in the background: this plugin does not depend on the workflow plugin, and no workflow plugin, no bound mailbox
+   * or a failed request only means the variable is missing from the picker.
+   */
+  private async registerWorkflowVariables() {
+    try {
+      await registerWorkflowCredentialVariables({
+        app: this.app as unknown as WorkflowVariableAppLike,
+        t: (key) => `${this.t(key)}`,
+        logger: console,
+      });
+    } catch (error) {
+      console.warn(
+        'plugin-email-manager-tencent: failed to register the workflow credential variables',
+        (error as Error)?.message,
+      );
+    }
   }
 }
 
