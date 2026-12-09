@@ -148,8 +148,8 @@ describe('parseAttachmentId', () => {
 
 describe('parseSentCopyMailId', () => {
   it('reads the Message-ID we generated out of the id Exmail stamped on the copy', () => {
-    expect(parseSentCopyMailId('<A254F126CDEA62B1+907f09b2-cdc6-0514-6023-0fc9b49cea52@feilihua.com>')).toBe(
-      '<907f09b2-cdc6-0514-6023-0fc9b49cea52@feilihua.com>',
+    expect(parseSentCopyMailId('<A254F126CDEA62B1+907f09b2-cdc6-0514-6023-0fc9b49cea52@corp.com>')).toBe(
+      '<907f09b2-cdc6-0514-6023-0fc9b49cea52@corp.com>',
     );
     // Incoming mail keeps its own id, and an ordinary id has nothing to unfold.
     expect(parseSentCopyMailId('<tencent_0E44F1323B1D020D1F2134FF@qq.com>')).toBeUndefined();
