@@ -13,6 +13,7 @@ export { TencentExmail } from './tencent-exmail';
 export { installTencentExmailProvider } from './dispatch';
 export { bindTencentAccount, createTencentExmailActions, toPublicAccount } from './actions/accounts';
 export { syncTencentMailboxes } from './sync';
+export { TencentCredentialManager } from './workflow/credentials';
 export { mapMailboxMessage } from './message-mapping';
 export { detectMailboxRoles } from './mailbox-roles';
 export * from '../constants';

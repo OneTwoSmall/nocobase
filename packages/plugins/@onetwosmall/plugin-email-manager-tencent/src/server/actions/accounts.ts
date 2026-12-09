@@ -132,7 +132,14 @@ type EmailManagerPlugin = {
   getLogger?(): ProviderLogger;
 };
 
-export function createTencentExmailActions({ getServers }: { getServers: () => ProviderServers }) {
+export function createTencentExmailActions({
+  getServers,
+  onAccountChanged,
+}: {
+  getServers: () => ProviderServers;
+  /** Called after an account row was written, so cached workflow credentials pick up the new password immediately. */
+  onAccountChanged?: () => Promise<void> | void;
+}) {
   const resolveLogger = (ctx: ActionContext): ProviderLogger | undefined =>
     (ctx.app.pm.get('email-manager') as EmailManagerPlugin | undefined)?.getLogger?.() || ctx.app.logger;
 
@@ -152,6 +159,20 @@ export function createTencentExmailActions({ getServers }: { getServers: () => P
     (error as { authenticationFailed?: boolean })?.authenticationFailed
       ? ctx.t('Tencent Exmail rejected the login, check the client specific password', { ns: NAMESPACE })
       : ctx.t('Unable to connect to Tencent Exmail, please check the server settings', { ns: NAMESPACE });
+
+  /** Binding already succeeded, so a failed refresh only delays the workflow variable. */
+  const notifyAccountChanged = async (logger?: ProviderLogger) => {
+    if (!onAccountChanged) {
+      return;
+    }
+    try {
+      await onAccountChanged();
+    } catch (error) {
+      logger?.warn('Tencent Exmail account changed but the workflow credentials were not refreshed', {
+        message: (error as Error)?.message,
+      });
+    }
+  };
 
   /** Binds a Tencent Exmail mailbox to the signed-in user. */
   const create = async (ctx: ActionContext, next: ActionNext) => {
@@ -197,6 +218,7 @@ export function createTencentExmailActions({ getServers }: { getServers: () => P
       logger?.warn('Tencent Exmail initial sync job could not be created', { message: (error as Error)?.message });
     }
 
+    await notifyAccountChanged(logger);
     ctx.body = { data: toPublicAccount(account) };
     await next();
   };
