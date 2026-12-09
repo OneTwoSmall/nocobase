@@ -37,11 +37,16 @@ export default class PluginEmailManagerTencentClient extends Plugin {
    */
   private async registerWorkflowVariables() {
     try {
-      await registerWorkflowCredentialVariables({
+      const result = await registerWorkflowCredentialVariables({
         app: this.app as unknown as WorkflowVariableAppLike,
         t: (key) => this.app.i18n.t(key, { ns: NAMESPACE }),
         logger: console,
       });
+      if (result.status === 'registered') {
+        console.info('plugin-email-manager-tencent: workflow credential variables ready', result.keys);
+      } else {
+        console.warn('plugin-email-manager-tencent: no workflow credential variable registered', result);
+      }
     } catch (error) {
       console.warn(
         'plugin-email-manager-tencent: failed to register the workflow credential variables',
