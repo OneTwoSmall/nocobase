@@ -94,7 +94,18 @@ function stripGhostKey(row: EnhancedSubTableRow): EnhancedSubTableRow {
 
 function initRows(value: any[] | undefined, seedBlank: boolean): EnhancedSubTableRow[] {
   const source = (Array.isArray(value) ? normalizeSubTableRows(value) : []).map(stripGhostKey);
-  if (source.length) return source;
+  if (source.length) {
+    // 同一行对象在 value 中被复用两次时（外部赋值复用了同一引用），克隆后出现的重复引用，保证每行可独立编辑
+    const seen = new Set<object>();
+    return source.map((row) => {
+      if (!row || typeof row !== 'object') return row;
+      if (!seen.has(row)) {
+        seen.add(row);
+        return row;
+      }
+      return { ...row };
+    });
+  }
   // 新增（create）表单默认给一行空行便于直接录入；编辑表单按实际数据显示（空则空）
   return seedBlank ? [createRow()] : [];
 }
@@ -1026,6 +1037,40 @@ export function EnhancedSubTableField(props: EnhancedSubTableFieldProps) {
     const start = (currentPage - 1) * currentPageSize;
     return rows.slice(start, start + currentPageSize);
   }, [currentPage, currentPageSize, rows]);
+
+  // 渲染行 key：有主键 / 新增行临时键时用身份；没有身份的行（如联动规则整体写入的行）
+  // 用「页起始位置 + 页内序号」生成稳定 key —— 单元格编辑、公式重算产生的对象拷贝不会改变位置，
+  // key 因此保持稳定；同一批数据内重复身份再追加序号，保证任何时刻 key 唯一。
+  // 不能用 rowsRef.indexOf(record)：值刚被联动整体覆盖时 rowsRef 还是旧数组，多行会同时得到 -1，
+  // 重复 key 会让表格残留旧行，表现为占位行越积越多。
+  const rowRenderKeyMap = useMemo(() => {
+    const keys = new WeakMap<object, string>();
+    const occurrences = new Map<string, number>();
+    const pageStart = (currentPage - 1) * currentPageSize;
+    pagedDataSource.forEach((record: any, index: number) => {
+      const base = getSubTableRowIdentity(record, filterTargetKey) ?? `row:${pageStart + index}`;
+      const seen = occurrences.get(base) ?? 0;
+      occurrences.set(base, seen + 1);
+      if (record && typeof record === 'object') {
+        keys.set(record, seen === 0 ? base : `${base}#${seen}`);
+      }
+    });
+    return keys;
+  }, [currentPage, currentPageSize, filterTargetKey, pagedDataSource]);
+
+  const getRowRenderKey = useCallback(
+    (record: any) => {
+      if (record && typeof record === 'object') {
+        const mapped = rowRenderKeyMap.get(record);
+        if (mapped) return mapped;
+      }
+      const identity = getSubTableRowIdentity(record, filterTargetKey);
+      if (identity) return identity;
+      const index = pagedDataSource.indexOf(record);
+      return `row:${(currentPage - 1) * currentPageSize + (index >= 0 ? index : 0)}`;
+    },
+    [currentPage, currentPageSize, filterTargetKey, pagedDataSource, rowRenderKeyMap],
+  );
   const getRowSelectionKey = useCallback(
     (record: any, pageRowIdx: number) => getSubTableRowIdentity(record, filterTargetKey) ?? `row:${pageRowIdx}`,
     [filterTargetKey],
@@ -1305,7 +1350,7 @@ export function EnhancedSubTableField(props: EnhancedSubTableFieldProps) {
         dataSource={pagedDataSource}
         columns={editableColumns}
         components={components}
-        rowKey={(record) => getSubTableRowIdentity(record, filterTargetKey) ?? String(rowsRef.current.indexOf(record))}
+        rowKey={getRowRenderKey}
         tableLayout="fixed"
         scroll={{ x: 'max-content' }}
         pagination={pagination}
