@@ -33,14 +33,14 @@ const t = (key: string) => key;
 
 describe('registerWorkflowCredentialVariables', () => {
   it('registers one variable per bound mailbox, labelled with its address', async () => {
-    const { app, registerSystemVariable } = createApp({ accounts: [{ id: 401, email: 'yueguohui@feilihua.com' }] });
+    const { app, registerSystemVariable } = createApp({ accounts: [{ id: 401, email: 'you@example.com' }] });
 
     await registerWorkflowCredentialVariables({ app, t });
 
     expect(registerSystemVariable).toHaveBeenCalledWith({
       key: 'txmail_401_password',
       value: 'txmail_401_password',
-      label: 'Tencent Exmail · yueguohui@feilihua.com · Client specific password',
+      label: 'Tencent Exmail · you@example.com · Client specific password',
     });
   });
 
