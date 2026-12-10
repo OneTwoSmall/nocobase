@@ -458,6 +458,30 @@ describe('auth-basic-enhancement', () => {
     expect((await sendCode({ action: 'signUp', receiver })).status).toBe(200);
   });
 
+  it('expires the lock once the window elapses so sending recovers', async () => {
+    await createAuthenticator({
+      verification: { signUp: { enabled: true }, channel: 'sms', verifier: verifier.name },
+    });
+    await setSendCodeQuota(1, 1);
+    const receiver = '13900000051';
+
+    expect((await sendCode({ action: 'signUp', receiver })).status).toBe(200);
+    await db.getRepository('otpRecords').destroy({ filter: { receiver } });
+    expect((await sendCode({ action: 'signUp', receiver })).status).toBe(429);
+    expect(
+      (await db.getRepository('basicEnhancementThrottleLocks').findOne({ filter: { target: receiver } })).get('status'),
+    ).toBe('locked');
+
+    // Past the window the counter is gone: the list must stop reporting "locked" and sending recovers.
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    const listed = await agent.resource('basicEnhancementThrottle').listLocks({ values: { status: 'locked' } });
+    expect((listed.body.data.data as { target: string }[]).find((item) => item.target === receiver)).toBeFalsy();
+    expect(
+      (await db.getRepository('basicEnhancementThrottleLocks').findOne({ filter: { target: receiver } })).get('status'),
+    ).toBe('expired');
+    expect((await sendCode({ action: 'signUp', receiver })).status).toBe(200);
+  });
+
   it('stores the quota and disables it when set to zero', async () => {
     await createAuthenticator({
       verification: { signUp: { enabled: true }, channel: 'sms', verifier: verifier.name },

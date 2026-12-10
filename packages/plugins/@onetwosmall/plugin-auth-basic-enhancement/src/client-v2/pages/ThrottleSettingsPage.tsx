@@ -300,6 +300,7 @@ function LockList() {
           options={[
             { value: 'locked', label: t('Locked') },
             { value: 'released', label: t('Released') },
+            { value: 'expired', label: t('Expired') },
             { value: '', label: t('All statuses') },
           ]}
         />

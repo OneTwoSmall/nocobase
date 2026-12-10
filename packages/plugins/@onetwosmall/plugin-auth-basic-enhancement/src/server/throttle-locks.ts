@@ -32,12 +32,29 @@ export type ThrottleLockInput = {
 };
 
 /**
+ * Flip locked rows whose window already elapsed to `expired`.
+ *
+ * The counter key expires on its own, so sending is allowed again without any sweep
+ * — but without this the admin list kept showing the target as "locked" forever,
+ * which reads as if the visitor were still blocked.
+ */
+export async function expireThrottleLocks(ctx: Context) {
+  const repository = ctx.db.getRepository(LOCKS_COLLECTION);
+  return repository.update({
+    filter: { status: 'locked', expiresAt: { $dateBefore: new Date() } },
+    values: { status: 'expired' },
+  });
+}
+
+/**
  * Upsert the "locked" row of a throttled target.
  *
  * Called only when a request is already rejected, so the extra write never slows down the happy path.
  */
 export async function recordThrottleLock(ctx: Context, input: ThrottleLockInput) {
   const repository = ctx.db.getRepository(LOCKS_COLLECTION);
+  // A new trip must never refresh a row whose window already elapsed.
+  await expireThrottleLocks(ctx);
   const expiresAt = new Date(Date.now() + input.windowSeconds * 1000);
   const lockedAt = new Date();
   const existing = await repository.findOne({
