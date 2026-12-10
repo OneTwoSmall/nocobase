@@ -1,4 +1,4 @@
-﻿{
+{
   "Password": "Password",
   "Confirm password": "Confirm password",
   "Please enter a password": "Please enter a password",
@@ -101,5 +101,21 @@
   "Password sign-in limits are configured in Settings → Security → Password policy.": "Wrong passwords are still counted per account by this plugin (10 per 5 minutes). Account lockout and its thresholds live in Settings → Security → Password policy.",
   "Failed to load": "Failed to load",
   "Refresh": "Refresh",
-  "Basic sign-in enhancement": "Basic sign-in enhancement"
+  "Basic sign-in enhancement": "Basic sign-in enhancement",
+  "This sign-in method is unavailable. Please refresh the page and try again.": "This sign-in method is unavailable. Please refresh the page and try again.",
+  "Verification is not enabled for this action. Please contact the administrator.": "Verification is not enabled for this action. Please contact the administrator.",
+  "Please enter your {{field}} first.": "Please enter your {{field}} first.",
+  "Please check the value you entered and try again.": "Please check the value you entered and try again.",
+  "Your account has no {{field}} bound yet. Please contact the administrator.": "Your account has no {{field}} bound yet. Please contact the administrator.",
+  "This verification step has timed out. Please sign in again.": "This verification step has timed out. Please sign in again.",
+  "Incorrect account or password.": "Incorrect account or password.",
+  "A code has already been sent. Please request a new one in {{time}} seconds.": "A code has already been sent. Please request a new one in {{time}} seconds.",
+  "That phone number does not look right. Please check it and try again.": "That phone number does not look right. Please check it and try again.",
+  "The SMS channel is busy right now. Please try again in a minute.": "The SMS channel is busy right now. Please try again in a minute.",
+  "The verification code could not be sent. Please try again later, or contact the administrator.": "The verification code could not be sent. Please try again later, or contact the administrator.",
+  "You have reached the limit of {{max}} verification codes within {{window}} minutes. Please try again later, or contact the administrator.": "You have reached the limit of {{max}} verification codes within {{window}} minutes. Please try again later, or contact the administrator.",
+  "Too many wrong passwords for this account. Please try again in {{window}} minutes, or contact the administrator.": "Too many wrong passwords for this account. Please try again in {{window}} minutes, or contact the administrator.",
+  "This {{field}} is already registered. Please sign in instead, or use another one.": "This {{field}} is already registered. Please sign in instead, or use another one.",
+  "Verification is temporarily unavailable. Please try again later or contact the administrator": "Verification is temporarily unavailable. Please try again later or contact the administrator",
+  "Verification is temporarily unavailable. Please try again later": "Verification is temporarily unavailable. Please try again later"
 }

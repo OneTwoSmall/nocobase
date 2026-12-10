@@ -15,6 +15,7 @@ import {
   NAMESPACE,
   SIGN_IN_ACTION,
   SIGN_UP_ACTION,
+  targetFieldLabel,
 } from '../../constants';
 import { assertSignupFieldsAvailable } from '../availability';
 import { assertSendCodeAllowed } from '../throttle';
@@ -55,12 +56,18 @@ async function sendCode(ctx: Context, next: Next) {
     },
   });
   if (!authenticator) {
-    ctx.throw(400, ctx.t('Authenticator not found', { ns: NAMESPACE }));
+    ctx.throw(
+      400,
+      ctx.t('This sign-in method is unavailable. Please refresh the page and try again.', { ns: NAMESPACE }),
+    );
   }
 
   const config = getVerificationOptions(authenticator.options as Record<string, unknown>);
   if (config.channel === CHANNEL_NONE || !config[scene].enabled) {
-    ctx.throw(403, ctx.t('Verification is not enabled for this action', { ns: NAMESPACE }));
+    ctx.throw(
+      403,
+      ctx.t('Verification is not enabled for this action. Please contact the administrator.', { ns: NAMESPACE }),
+    );
   }
   const channel = plugin.channelManager.get(config.channel);
   if (!channel) {
@@ -88,16 +95,16 @@ async function sendCode(ctx: Context, next: Next) {
     const userId = await plugin.getSignInTicketUserId(String(values.ticket || ''));
     if (!userId) {
       ctx.log.warn('[auth-basic-enhancement] send-code called with an unknown or expired sign-in ticket');
-      ctx.throw(401, ctx.t('The verification has expired, please sign in again', { ns: NAMESPACE }));
+      ctx.throw(401, ctx.t('This verification step has timed out. Please sign in again.', { ns: NAMESPACE }));
     }
     const user = await ctx.db.getRepository('users').findOne({ filter: { id: userId } });
     const target = user?.get(channel.field);
     if (!target) {
       ctx.throw(
         403,
-        ctx.t('Your account has no {{field}} bound, please contact the administrator', {
+        ctx.t('Your account has no {{field}} bound yet. Please contact the administrator.', {
           ns: NAMESPACE,
-          field: channel.field,
+          field: targetFieldLabel((key) => ctx.t(key, { ns: NAMESPACE }), channel.field),
         }),
       );
     }
@@ -105,11 +112,22 @@ async function sendCode(ctx: Context, next: Next) {
   } else {
     receiver = String(values.receiver || '').trim();
     if (!receiver) {
-      ctx.throw(400, ctx.t('Please enter the verification target first', { ns: NAMESPACE }));
+      ctx.throw(
+        400,
+        ctx.t('Please enter your {{field}} first.', {
+          ns: NAMESPACE,
+          field: targetFieldLabel((key) => ctx.t(key, { ns: NAMESPACE }), channel.field),
+        }),
+      );
     }
     const valid = channel.validate ? channel.validate(receiver) : true;
     if (valid !== true) {
-      ctx.throw(400, typeof valid === 'string' ? valid : ctx.t('Invalid verification target', { ns: NAMESPACE }));
+      ctx.throw(
+        400,
+        ctx.t(typeof valid === 'string' ? valid : 'Please check the value you entered and try again.', {
+          ns: NAMESPACE,
+        }),
+      );
     }
   }
 

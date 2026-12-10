@@ -37,10 +37,19 @@ export const TICKET_TTL_MS = 5 * 60 * 1000;
 
 /** Returned when the plugin cannot reach the configured verifier / channel (details go to the log only). */
 export const MSG_VERIFICATION_UNAVAILABLE =
-  'The verification service is not available, please contact the administrator';
+  'Verification is temporarily unavailable. Please try again later or contact the administrator';
 
 /** Returned when the plugin itself is misconfigured or a dependency is missing (details go to the log only). */
-export const MSG_INTERNAL_UNAVAILABLE = 'Verification is temporarily unavailable, please try again later';
+export const MSG_INTERNAL_UNAVAILABLE = 'Verification is temporarily unavailable. Please try again later';
+
+/**
+ * Human label of a verification target field.
+ *
+ * The field name (`phone` / `email`) is an internal identifier; messages should say 手机号 / 邮箱 instead.
+ */
+export function targetFieldLabel(t: (key: string) => string, field: string) {
+  return field === 'phone' ? t('Phone') : field === 'email' ? t('Email') : field;
+}
 
 /** Single-row collection holding the send-code quota (`options` JSON). */
 export const SETTINGS_COLLECTION = 'basicEnhancementSettings';
