@@ -18,7 +18,11 @@
   "Password resolved by the credential node": "Password resolved by the credential node",
   "User ID": "User ID",
   "Mailbox address": "Mailbox address",
-  "A workflow variable is allowed here, for example {{variable}}. Leave it empty to ignore this condition.": "A workflow variable is allowed here, for example {{variable}}. Leave it empty to ignore this condition.",
   "Password": "Password",
-  "The node takes the most recently updated mailbox that matches the conditions and outputs email, userId, password and smtp host/port/secure/user. Pick them from the output of this node in the mailer step.": "The node takes the most recently updated mailbox that matches the conditions and outputs email, userId, password and smtp host/port/secure/user. Pick them from the output of this node in the mailer step."
+  "Pick a variable such as the applicant of the current record, or type the user ID.": "Pick a variable such as the applicant of the current record, or type the user ID.",
+  "Pick a variable or type the mailbox address.": "Pick a variable or type the mailbox address.",
+  "How the mailbox is resolved": "How the mailbox is resolved",
+  "Both conditions are applied together; a condition left empty is ignored.": "Both conditions are applied together; a condition left empty is ignored.",
+  "The most recently updated mailbox that matches the conditions is used.": "The most recently updated mailbox that matches the conditions is used.",
+  "Outputs": "Outputs"
 }
