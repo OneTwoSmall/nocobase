@@ -41,3 +41,27 @@ export const MSG_VERIFICATION_UNAVAILABLE =
 
 /** Returned when the plugin itself is misconfigured or a dependency is missing (details go to the log only). */
 export const MSG_INTERNAL_UNAVAILABLE = 'Verification is temporarily unavailable, please try again later';
+
+/** Single-row collection holding the send-code quota (`options` JSON). */
+export const SETTINGS_COLLECTION = 'basicEnhancementSettings';
+
+/** One row per throttled target, shown in the admin release list. */
+export const LOCKS_COLLECTION = 'basicEnhancementThrottleLocks';
+
+/** Defaults mirror the values that used to be hard-coded in `throttle.ts`. */
+export const DEFAULT_SEND_CODE_MAX = 5;
+export const DEFAULT_SEND_CODE_WINDOW_SECONDS = 600;
+
+/**
+ * `0` turns a quota off. The two send-code numbers are validated as a pair, so a half-configured
+ * quota (max without window) can never silently block every request.
+ */
+export const SEND_CODE_MAX_CEILING = 1000;
+export const SEND_CODE_WINDOW_CEILING_SECONDS = 86400;
+
+/** Distinct error codes per rejection reason, so logs and the client can tell them apart. */
+export const ERR_SEND_CODE_QUOTA = 'SEND_CODE_RATE_LIMITED';
+export const ERR_SEND_CODE_COOLDOWN = 'SEND_CODE_COOLDOWN';
+export const ERR_PROVIDER_RATE_LIMIT = 'SMS_PROVIDER_RATE_LIMITED';
+export const ERR_PROVIDER_UNAVAILABLE = 'SMS_PROVIDER_UNAVAILABLE';
+export const ERR_SIGN_IN_QUOTA = 'SIGN_IN_RATE_LIMITED';

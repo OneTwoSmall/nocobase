@@ -8,34 +8,22 @@
  */
 
 import { Context } from '@nocobase/actions';
-import { NAMESPACE } from '../constants';
+import { ERR_SEND_CODE_QUOTA, ERR_SIGN_IN_QUOTA, NAMESPACE } from '../constants';
 import type PluginAuthBasicEnhancementServer from './plugin';
+import { recordThrottleLock, sendCodeReceiverKey } from './throttle-locks';
+import { getThrottleSettings } from './throttle-settings';
 import { maskTarget } from './verification-options';
 
-/** Five codes per ten minutes is plenty for a real visitor, too slow to sweep a number list. */
-const SEND_CODE_RECEIVER_QUOTA = { count: 5, windowMs: 10 * 60 * 1000 };
-
-/** Five per minute stops bursts, twenty per ten minutes stops slow sweeps. */
-const SEND_CODE_IP_QUOTAS = [
-  { count: 5, windowMs: 60 * 1000 },
-  { count: 20, windowMs: 10 * 60 * 1000 },
-];
-
-/** Ten wrong passwords per account + client IP, so one attacker cannot lock a victim out for everyone. */
-const SIGN_IN_ACCOUNT_QUOTA = { count: 10, windowMs: 5 * 60 * 1000 };
-
-/** Thirty failures per client IP covers password spraying across many accounts. */
-const SIGN_IN_IP_QUOTA = { count: 30, windowMs: 5 * 60 * 1000 };
-
 /**
- * Caller IP for quota keys.
+ * Password sign-in failures are counted locally for now.
  *
- * `ctx.request.ip` is the socket address, which collapses to the proxy address behind a reverse proxy; the
- * `extractClientIp` middleware resolves the caller from `X-Forwarded-For` (the proxy must overwrite it).
+ * `@nocobase/plugin-password-policy` only inspects authenticators of type `Email/Password`, so this
+ * auth type would otherwise allow unlimited password guessing. The quota is intentionally keyed by
+ * the submitted account only — no IP dimension: an office NAT (or a reverse proxy that does not
+ * forward `X-Forwarded-For`) collapses every visitor onto one address, which turns any per-IP quota
+ * into a shared budget that blocks everyone at once.
  */
-function clientIp(ctx: Context) {
-  return (ctx.state?.clientIp as string) || ctx.request?.ip || 'unknown';
-}
+const SIGN_IN_ACCOUNT_QUOTA = { count: 10, windowMs: 5 * 60 * 1000 };
 
 async function getCounter(ctx: Context) {
   const plugin = ctx.app.getPlugin(NAMESPACE) as PluginAuthBasicEnhancementServer | undefined;
@@ -45,71 +33,70 @@ async function getCounter(ctx: Context) {
   return plugin.getThrottleCounter();
 }
 
-async function assertBelowQuota(
-  ctx: Context,
-  entries: { key: string; quota: { count: number; windowMs: number } }[],
-  message: string,
-) {
-  const counter = await getCounter(ctx);
-  if (!counter) {
-    return;
-  }
-  for (const { key, quota } of entries) {
-    if ((await counter.get(key)) >= quota.count) {
-      ctx.log.warn(`[auth-basic-enhancement] ${message} (ip ${clientIp(ctx)})`);
-      ctx.throw(429, ctx.t('Too many requests, please try again later', { ns: NAMESPACE }));
-    }
-  }
-  for (const { key, quota } of entries) {
-    await counter.incr(key, quota.windowMs);
-  }
-}
-
 /**
- * Throttle the public send-code action.
+ * Enforce the configurable send-code quota of one receiver.
  *
- * A sign-up request for a registered phone / email is answered before an SMS is paid for, which would otherwise
- * turn this unauthenticated endpoint into a cheap enumeration oracle. Rejected requests consume the quota too, so
- * probing numbers costs the same as requesting a code.
+ * Only the receiver + scene pair is counted. The rule, the masked target and the current count are
+ * logged on rejection, because a bare 429 makes an office-wide block indistinguishable from a single
+ * number retrying too often.
  */
 export async function assertSendCodeAllowed(ctx: Context, scene: string, receiver: string) {
-  const ip = clientIp(ctx);
-  const entries = [
-    ...SEND_CODE_IP_QUOTAS.map((quota) => ({ key: `send-code:ip:${ip}:${quota.windowMs}`, quota })),
-    { key: `send-code:receiver:${scene}:${receiver}`, quota: SEND_CODE_RECEIVER_QUOTA },
-  ];
-  await assertBelowQuota(ctx, entries, `send-code throttled (${scene}, ${maskTarget(receiver)}, ip ${ip})`);
-}
-
-function signInKeys(ctx: Context, account: string) {
-  const ip = clientIp(ctx);
-  const keys = [{ key: `sign-in:ip:${ip}:${SIGN_IN_IP_QUOTA.windowMs}`, quota: SIGN_IN_IP_QUOTA }];
-  if (account) {
-    keys.push({
-      key: `sign-in:account:${account}:${ip}:${SIGN_IN_ACCOUNT_QUOTA.windowMs}`,
-      quota: SIGN_IN_ACCOUNT_QUOTA,
-    });
+  const settings = await getThrottleSettings(ctx);
+  if (settings.sendCodeMax <= 0) {
+    return;
   }
-  return keys;
-}
-
-/**
- * Refuse a password attempt once the account (or the client IP) has failed too often.
- *
- * Without this, a public deployment allows unlimited password guessing; the account quota is scoped to the
- * caller IP so an attacker cannot lock a known account out for everybody.
- */
-export async function assertSignInAllowed(ctx: Context, account: string) {
-  const keys = signInKeys(ctx, account);
   const counter = await getCounter(ctx);
   if (!counter) {
     return;
   }
-  for (const { key, quota } of keys) {
-    if ((await counter.get(key)) >= quota.count) {
-      ctx.log.warn(`[auth-basic-enhancement] sign-in throttled (ip ${clientIp(ctx)})`);
-      ctx.throw(429, ctx.t('Too many failed attempts, please try again later', { ns: NAMESPACE }));
-    }
+
+  const windowMs = settings.sendCodeWindowSeconds * 1000;
+  const key = sendCodeReceiverKey(scene, receiver, windowMs);
+  const count = await counter.get(key);
+  if (count >= settings.sendCodeMax) {
+    ctx.log.warn(
+      `[auth-basic-enhancement] send-code throttled rule=receiver scene=${scene} target=${maskTarget(
+        receiver,
+      )} count=${count} max=${settings.sendCodeMax} window=${settings.sendCodeWindowSeconds}s`,
+    );
+    await recordThrottleLock(ctx, {
+      target: receiver,
+      scene,
+      count,
+      maxCount: settings.sendCodeMax,
+      windowSeconds: settings.sendCodeWindowSeconds,
+    });
+    ctx.throw(429, {
+      code: ERR_SEND_CODE_QUOTA,
+      message: ctx.t('You have requested too many verification codes, please try again later', { ns: NAMESPACE }),
+    });
+  }
+
+  await counter.incr(key, windowMs);
+}
+
+function signInKey(account: string) {
+  return `sign-in:account:${account}:${SIGN_IN_ACCOUNT_QUOTA.windowMs}`;
+}
+
+/** Refuse a password attempt once the account has failed too often inside the window. */
+export async function assertSignInAllowed(ctx: Context, account: string) {
+  const counter = await getCounter(ctx);
+  if (!counter) {
+    return;
+  }
+  const key = signInKey(account);
+  const count = await counter.get(key);
+  if (count >= SIGN_IN_ACCOUNT_QUOTA.count) {
+    ctx.log.warn(
+      `[auth-basic-enhancement] sign-in throttled rule=account account=${maskTarget(account)} count=${count} max=${
+        SIGN_IN_ACCOUNT_QUOTA.count
+      } window=${SIGN_IN_ACCOUNT_QUOTA.windowMs / 1000}s`,
+    );
+    ctx.throw(429, {
+      code: ERR_SIGN_IN_QUOTA,
+      message: ctx.t('Too many failed attempts, please try again later', { ns: NAMESPACE }),
+    });
   }
 }
 
@@ -119,16 +106,14 @@ export async function recordSignInFailure(ctx: Context, account: string) {
   if (!counter) {
     return;
   }
-  for (const { key, quota } of signInKeys(ctx, account)) {
-    await counter.incr(key, quota.windowMs);
-  }
+  await counter.incr(signInKey(account), SIGN_IN_ACCOUNT_QUOTA.windowMs);
 }
 
-/** A correct password clears the account window; the per-IP window keeps decaying on its own. */
+/** A correct password clears the account window. */
 export async function clearSignInFailures(ctx: Context, account: string) {
   const counter = await getCounter(ctx);
   if (!counter || !account) {
     return;
   }
-  await counter.reset(`sign-in:account:${account}:${clientIp(ctx)}:${SIGN_IN_ACCOUNT_QUOTA.windowMs}`);
+  await counter.reset(signInKey(account));
 }

@@ -14,6 +14,7 @@ import { tval } from '@nocobase/utils';
 import { randomUUID } from 'crypto';
 import { AUTH_TYPE, NAMESPACE, TICKET_TTL_MS, VERIFICATION_SCENE } from '../constants';
 import sendCodeResource from './actions/send-code';
+import throttleAdminResource from './actions/throttle-admin';
 import { BasicEnhancementAuth } from './basic-enhancement-auth';
 import { VerificationChannel, VerificationChannelManager } from './channel-manager';
 import { smsChannel } from './channels/sms';
@@ -96,6 +97,15 @@ export class PluginAuthBasicEnhancementServer extends Plugin {
 
     this.app.resourceManager.define(sendCodeResource);
     this.app.acl.allow('basicEnhancement', 'sendCode');
+
+    // Quota tuning and release are destructive, so they stay with `root` for now; grant other roles
+    // explicitly in the ACL UI (`basicEnhancementThrottle:*`) if an operator should own them.
+    this.app.resourceManager.define(throttleAdminResource);
+    this.app.acl.allow(
+      'basicEnhancementThrottle',
+      ['listLocks', 'releaseLocks', 'getSettings', 'updateSettings', 'diagnose'],
+      'root',
+    );
 
     this.app.authManager.registerTypes(AUTH_TYPE, {
       auth: BasicEnhancementAuth,

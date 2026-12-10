@@ -1,0 +1,337 @@
+/**
+ * This file is part of the NocoBase (R) project.
+ * Copyright (c) 2020-2024 NocoBase Co., Ltd.
+ * Authors: NocoBase Team.
+ *
+ * This project is dual-licensed under AGPL-3.0 and NocoBase Commercial License.
+ * For more information, please refer to: https://www.nocobase.com/agreement.
+ */
+
+import { useApp } from '@nocobase/client-v2';
+import {
+  App as AntdApp,
+  Alert,
+  Button,
+  Form,
+  InputNumber,
+  Popconfirm,
+  Select,
+  Space,
+  Table,
+  Tabs,
+  Tag,
+  Typography,
+} from 'antd';
+import React, { useCallback, useEffect, useState } from 'react';
+import { useAuthBasicEnhancementTranslation } from '../locale';
+
+type Settings = { sendCodeMax: number; sendCodeWindowSeconds: number };
+
+type LockRow = {
+  id: number;
+  target: string;
+  scene: string;
+  count: number;
+  maxCount: number;
+  lockedAt?: string;
+  expiresAt?: string;
+  status: string;
+  releasedAt?: string;
+  releasedBy?: string;
+};
+
+/** Quota form: the two numbers are validated as a pair, mirroring the server-side normaliser. */
+function SendLimitForm() {
+  const app = useApp();
+  const { t } = useAuthBasicEnhancementTranslation();
+  const { message } = AntdApp.useApp();
+  const [form] = Form.useForm<Settings>();
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const applySettings = useCallback(
+    (settings?: Partial<Settings>) => {
+      form.setFieldsValue({
+        sendCodeMax: Number(settings?.sendCodeMax ?? 0),
+        sendCodeWindowSeconds: Number(settings?.sendCodeWindowSeconds ?? 0),
+      });
+    },
+    [form],
+  );
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        const response = await app.apiClient.resource('basicEnhancementThrottle').getSettings();
+        applySettings(response?.data?.data);
+      } catch (error) {
+        message.error(t('Failed to load'));
+      } finally {
+        setLoading(false);
+      }
+    };
+    load();
+  }, [app, applySettings, message, t]);
+
+  const onFinish = async (values: Settings) => {
+    setSaving(true);
+    try {
+      const response = await app.apiClient.resource('basicEnhancementThrottle').updateSettings({ values });
+      applySettings(response?.data?.data);
+      message.success(t('Saved'));
+    } catch (error) {
+      message.error(t('Failed to load'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Form form={form} layout="vertical" disabled={loading} onFinish={onFinish} style={{ maxWidth: 520 }}>
+      <Alert
+        type="info"
+        showIcon
+        style={{ marginBottom: 16 }}
+        message={t(
+          'Only the receiver is counted; the source IP is ignored, so one office network cannot block everyone.',
+        )}
+      />
+      <Typography.Paragraph type="secondary">{t('A value of 0 disables the limit.')}</Typography.Paragraph>
+
+      <Form.Item label={t('Send code quota')} required>
+        <Space align="start">
+          <Form.Item
+            name="sendCodeMax"
+            noStyle
+            rules={[
+              {
+                required: true,
+                type: 'number',
+                min: 0,
+                message: t('Please enter a number greater than or equal to 0'),
+              },
+            ]}
+          >
+            <InputNumber min={0} precision={0} style={{ width: 120 }} />
+          </Form.Item>
+          <Typography.Text type="secondary" style={{ lineHeight: '32px' }}>
+            {t('Times')}
+          </Typography.Text>
+          <Form.Item
+            name="sendCodeWindowSeconds"
+            noStyle
+            rules={[
+              {
+                required: true,
+                type: 'number',
+                min: 0,
+                message: t('Please enter a number greater than or equal to 0'),
+              },
+            ]}
+          >
+            <InputNumber min={0} precision={0} style={{ width: 140 }} />
+          </Form.Item>
+          <Typography.Text type="secondary" style={{ lineHeight: '32px' }}>
+            {t('Window (seconds)')}
+          </Typography.Text>
+        </Space>
+      </Form.Item>
+
+      <Form.Item
+        noStyle
+        shouldUpdate={(prev, next) =>
+          prev.sendCodeMax !== next.sendCodeMax || prev.sendCodeWindowSeconds !== next.sendCodeWindowSeconds
+        }
+      >
+        {() => {
+          const max = Number(form.getFieldValue('sendCodeMax') ?? 0);
+          const window = Number(form.getFieldValue('sendCodeWindowSeconds') ?? 0);
+          if (max > 0 && window > 0) {
+            return null;
+          }
+          if (max === 0 && window === 0) {
+            return null;
+          }
+          return (
+            <Alert
+              type="warning"
+              showIcon
+              style={{ marginBottom: 16 }}
+              message={t('The quota must be 0 (off) or greater than 0 on both fields.')}
+            />
+          );
+        }}
+      </Form.Item>
+
+      <Alert
+        type="warning"
+        showIcon
+        style={{ marginBottom: 16 }}
+        message={t('Password sign-in limits are configured in Settings → Security → Password policy.')}
+      />
+
+      <Space>
+        <Button
+          onClick={() => {
+            applySettings({ sendCodeMax: 5, sendCodeWindowSeconds: 600 });
+          }}
+        >
+          {t('Reset to default')}
+        </Button>
+        <Button type="primary" htmlType="submit" loading={saving}>
+          {t('Save')}
+        </Button>
+      </Space>
+    </Form>
+  );
+}
+
+/** List of throttled targets with single and bulk release. */
+function LockList() {
+  const app = useApp();
+  const { t } = useAuthBasicEnhancementTranslation();
+  const { message } = AntdApp.useApp();
+  const [rows, setRows] = useState<LockRow[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [selected, setSelected] = useState<number[]>([]);
+  const [statusFilter, setStatusFilter] = useState('locked');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const response = await app.apiClient.resource('basicEnhancementThrottle').listLocks({
+        // Empty string means "all": the server only filters when a status is given.
+        values: { status: statusFilter, pageSize: 100 },
+      });
+      setRows(response?.data?.data?.data || []);
+      setSelected([]);
+    } catch (error) {
+      message.error(t('Failed to load'));
+    } finally {
+      setLoading(false);
+    }
+  }, [app, message, statusFilter, t]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const release = async (ids: number[]) => {
+    try {
+      const response = await app.apiClient.resource('basicEnhancementThrottle').releaseLocks({ values: { ids } });
+      message.success(`${t('Release')} ${response?.data?.data?.released ?? 0}`);
+      await load();
+    } catch (error) {
+      message.error(t('Failed to load'));
+    }
+  };
+
+  const columns = [
+    { title: t('Target'), dataIndex: 'target', key: 'target' },
+    {
+      title: t('Scene'),
+      dataIndex: 'scene',
+      key: 'scene',
+      render: (scene: string) => (
+        <Tag color={scene === 'signIn' ? 'blue' : 'orange'}>
+          {t(scene === 'signIn' ? 'Sign in code' : 'Sign up code')}
+        </Tag>
+      ),
+    },
+    {
+      title: t('Count'),
+      key: 'count',
+      render: (_: unknown, row: LockRow) => `${row.count} / ${row.maxCount}`,
+    },
+    {
+      title: t('Locked at'),
+      dataIndex: 'lockedAt',
+      key: 'lockedAt',
+      render: (value?: string) => (value ? new Date(value).toLocaleString() : '—'),
+    },
+    {
+      title: t('Auto unlock'),
+      dataIndex: 'expiresAt',
+      key: 'expiresAt',
+      render: (value?: string) => (value ? new Date(value).toLocaleString() : '—'),
+    },
+    {
+      title: t('Status'),
+      dataIndex: 'status',
+      key: 'status',
+      render: (status: string, row: LockRow) =>
+        status === 'released' ? (
+          <Tag>
+            {t('Released')}
+            {row.releasedBy ? ` · ${row.releasedBy}` : ''}
+          </Tag>
+        ) : (
+          <Tag color="red">{t('Locked')}</Tag>
+        ),
+    },
+    {
+      title: t('Actions'),
+      key: 'actions',
+      render: (_: unknown, row: LockRow) =>
+        row.status === 'released' ? (
+          '—'
+        ) : (
+          <Popconfirm title={`${t('Release')} ${row.target}?`} onConfirm={() => release([row.id])}>
+            <Button type="link" size="small">
+              {t('Release')}
+            </Button>
+          </Popconfirm>
+        ),
+    },
+  ];
+
+  return (
+    <Space direction="vertical" style={{ width: '100%' }}>
+      <Alert
+        type="info"
+        showIcon
+        message={t('Targets that reached the send quota are listed here. Releasing takes effect immediately.')}
+      />
+      <Space>
+        <Select
+          value={statusFilter}
+          style={{ width: 140 }}
+          onChange={setStatusFilter}
+          options={[
+            { value: 'locked', label: t('Locked') },
+            { value: 'released', label: t('Released') },
+            { value: '', label: t('All statuses') },
+          ]}
+        />
+        <Button onClick={load} loading={loading}>
+          {t('Refresh')}
+        </Button>
+        <Button danger disabled={!selected.length} onClick={() => release(selected)}>
+          {`${t('Release selected')}${selected.length ? ` (${selected.length})` : ''}`}
+        </Button>
+      </Space>
+      <Table<LockRow>
+        rowKey="id"
+        size="small"
+        loading={loading}
+        columns={columns}
+        dataSource={rows}
+        locale={{ emptyText: t('No throttled target') }}
+        rowSelection={{ selectedRowKeys: selected, onChange: (keys) => setSelected(keys as number[]) }}
+        pagination={false}
+      />
+    </Space>
+  );
+}
+
+export default function ThrottleSettingsPage() {
+  const { t } = useAuthBasicEnhancementTranslation();
+  return (
+    <Tabs
+      items={[
+        { key: 'limit', label: t('Send limit'), children: <SendLimitForm /> },
+        { key: 'locks', label: t('Throttled targets'), children: <LockList /> },
+      ]}
+    />
+  );
+}

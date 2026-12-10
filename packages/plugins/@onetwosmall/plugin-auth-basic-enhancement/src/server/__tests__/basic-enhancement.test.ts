@@ -76,6 +76,18 @@ describe('auth-basic-enhancement', () => {
     return record?.get('code');
   };
 
+  /** Write the plugin quota (single-row settings collection). */
+  const setSendCodeQuota = async (sendCodeMax: number, sendCodeWindowSeconds = 600) => {
+    const repository = db.getRepository('basicEnhancementSettings');
+    const options = { sendCodeMax, sendCodeWindowSeconds };
+    const existing = await repository.findOne();
+    if (existing) {
+      await repository.update({ filter: { id: existing.get('id') }, values: { options } });
+      return;
+    }
+    await repository.create({ values: { options } });
+  };
+
   beforeAll(async () => {
     app = await createMockServer({
       plugins: [
@@ -117,6 +129,8 @@ describe('auth-basic-enhancement', () => {
 
   afterEach(async () => {
     await db.getRepository('otpRecords').destroy({ truncate: true });
+    await db.getRepository('basicEnhancementThrottleLocks').destroy({ truncate: true });
+    await db.getRepository('basicEnhancementSettings').destroy({ truncate: true });
     await db.getRepository('users').destroy({ truncate: true, cascade: true });
     FakeProvider.sent.length = 0;
     // `memory` counters live inside the plugin instance, so dropping it clears every throttle window.
@@ -338,37 +352,45 @@ describe('auth-basic-enhancement', () => {
     expect(records.length).toBe(0);
   });
 
-  it('throttles a client that requests too many codes', async () => {
+  it('counts one receiver, not the whole office network', async () => {
     await createAuthenticator({
       verification: { signUp: { enabled: true }, channel: 'sms', verifier: verifier.name },
     });
 
-    for (let index = 0; index < 5; index++) {
+    // Regression for the office-wide block: ten different numbers from the same client must all pass.
+    // The old per-IP quota rejected the sixth request no matter which number it carried.
+    for (let index = 0; index < 10; index++) {
       const allowed = await sendCode({ action: 'signUp', receiver: `1390000000${index}` });
       expect(allowed.status).toBe(200);
     }
 
-    const blocked = await sendCode({ action: 'signUp', receiver: '13900000009' });
+    await setSendCodeQuota(1);
+    const receiver = '13900000099';
+    expect((await sendCode({ action: 'signUp', receiver })).status).toBe(200);
+    // Spend the pending code first, otherwise the per-receiver cooldown answers instead of the quota.
+    await db.getRepository('otpRecords').destroy({ filter: { receiver } });
+
+    const blocked = await sendCode({ action: 'signUp', receiver });
     expect(blocked.status).toBe(429);
-    expect(blocked.body.errors[0].message).toMatch(/Too many requests|请求过于频繁/);
+    expect(blocked.body.errors[0].message).toMatch(/too many verification codes|验证码/);
+
+    const lock = await db
+      .getRepository('basicEnhancementThrottleLocks')
+      .findOne({ filter: { target: receiver, status: 'locked' } });
+    expect(lock).toBeTruthy();
   });
 
-  it('counts a rejected target against the quota', async () => {
+  it('counts a rejected target against the quota of that number', async () => {
     await createAuthenticator({
       verification: { signUp: { enabled: true }, channel: 'sms', verifier: verifier.name },
     });
-    const takenPhones = ['13900000011', '13900000012', '13900000013', '13900000014', '13900000015'];
-    for (const [index, phone] of takenPhones.entries()) {
-      await db.getRepository('users').create({ values: { username: `taken-${index}`, phone, password: 'p@ssword1' } });
-    }
+    await setSendCodeQuota(1);
+    const phone = '13900000011';
+    await db.getRepository('users').create({ values: { username: 'taken-1', phone, password: 'p@ssword1' } });
 
-    for (const phone of takenPhones) {
-      const rejected = await sendCode({ action: 'signUp', receiver: phone });
-      expect(rejected.status).toBe(400);
-    }
-
-    // A free number is now rejected by the per-IP quota, which proves the 400 responses were counted too.
-    const blocked = await sendCode({ action: 'signUp', receiver: '13900000019' });
+    // The target is taken, but the request still consumed the quota (anti-enumeration).
+    expect((await sendCode({ action: 'signUp', receiver: phone })).status).toBe(400);
+    const blocked = await sendCode({ action: 'signUp', receiver: phone });
     expect(blocked.status).toBe(429);
   });
 
@@ -410,5 +432,47 @@ describe('auth-basic-enhancement', () => {
       });
       expect(rejected.statusCode).toBe(401);
     }
+  });
+
+  it('releases a throttled receiver through the admin list', async () => {
+    await createAuthenticator({
+      verification: { signUp: { enabled: true }, channel: 'sms', verifier: verifier.name },
+    });
+    await setSendCodeQuota(1);
+    const receiver = '13900000031';
+
+    expect((await sendCode({ action: 'signUp', receiver })).status).toBe(200);
+    await db.getRepository('otpRecords').destroy({ filter: { receiver } });
+    expect((await sendCode({ action: 'signUp', receiver })).status).toBe(429);
+
+    const listed = await agent.resource('basicEnhancementThrottle').listLocks({ values: {} });
+    expect(listed.status).toBe(200);
+    const row = listed.body.data.data.find((item: { target: string }) => item.target === receiver);
+    expect(row).toBeTruthy();
+
+    const released = await agent.resource('basicEnhancementThrottle').releaseLocks({ values: { ids: [row.id] } });
+    expect(released.status).toBe(200);
+    expect(released.body.data.released).toBe(1);
+
+    // Counter reset + unused code spent ⇒ the next request is accepted again.
+    expect((await sendCode({ action: 'signUp', receiver })).status).toBe(200);
+  });
+
+  it('stores the quota and disables it when set to zero', async () => {
+    await createAuthenticator({
+      verification: { signUp: { enabled: true }, channel: 'sms', verifier: verifier.name },
+    });
+
+    const saved = await agent.resource('basicEnhancementThrottle').updateSettings({ values: { sendCodeMax: 0 } });
+    expect(saved.status).toBe(200);
+    expect(saved.body.data).toEqual({ sendCodeMax: 0, sendCodeWindowSeconds: 0 });
+
+    // Disabled quota: the same receiver may ask again as soon as its code is spent.
+    const receiver = '13900000041';
+    expect((await sendCode({ action: 'signUp', receiver })).status).toBe(200);
+    await db.getRepository('otpRecords').destroy({ filter: { receiver } });
+    expect((await sendCode({ action: 'signUp', receiver })).status).toBe(200);
+    const locks = await db.getRepository('basicEnhancementThrottleLocks').count({ filter: { target: receiver } });
+    expect(locks).toBe(0);
   });
 });
