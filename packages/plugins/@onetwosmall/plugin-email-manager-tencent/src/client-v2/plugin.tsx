@@ -12,8 +12,7 @@ import { NAMESPACE, TENCENT_EXMAIL_SETTINGS_SNIPPET } from '../constants';
 import enUS from '../locale/en-US.json';
 import zhCN from '../locale/zh-CN.json';
 import { injectTencentPanelIntoMailSettings } from './models/injectMailSettingPanel';
-import { registerWorkflowCredentialVariables } from '../workflow-variables';
-import type { WorkflowVariableAppLike } from '../workflow-variables';
+import { registerWorkflowCredentialNode } from './workflow-credential';
 
 /**
  * Contributes the Tencent Exmail binding UI.
@@ -39,7 +38,7 @@ export class PluginEmailManagerTencentClient extends Plugin {
       TencentMailSettingBlockModel: { loader: () => import('./models/TencentMailSettingBlockModel') },
     });
     this.attachToMailSettings();
-    this.registerWorkflowVariables();
+    this.registerWorkflowNode();
 
     // Both the menu entry and its page carry the same ACL snippet, so a role only needs one entry (`pm.tencent-exmail`)
     // to reach the page: the default page snippet would otherwise be `pm.tencent-exmail.index` and require a second one.
@@ -78,26 +77,26 @@ export class PluginEmailManagerTencentClient extends Plugin {
   }
 
   /**
-   * Publishes the bound mailboxes to the workflow variable picker.
+   * Adds the credential node to the workflow canvas.
    *
-   * Runs in the background: this plugin does not depend on the workflow plugin, and no workflow plugin, no bound mailbox
-   * or a failed request only means the variable is missing from the picker.
+   * Runs in the background: this plugin does not depend on the workflow plugin, so a missing one (or a host client that
+   * cannot be loaded) only means the node is absent.
    */
-  private async registerWorkflowVariables() {
+  private async registerWorkflowNode() {
     try {
-      const result = await registerWorkflowCredentialVariables({
-        app: this.app as unknown as WorkflowVariableAppLike,
+      const result = await registerWorkflowCredentialNode({
+        app: this.app as unknown as { pm: { get(name: string): unknown } },
         t: (key) => `${this.t(key)}`,
         logger: console,
       });
       if (result.status === 'registered') {
-        console.info('plugin-email-manager-tencent: workflow credential variables ready', result.keys);
-      } else {
-        console.warn('plugin-email-manager-tencent: no workflow credential variable registered', result);
+        console.info('plugin-email-manager-tencent: workflow credential node ready');
+      } else if (result.status === 'failed') {
+        console.warn('plugin-email-manager-tencent: workflow credential node not registered', result);
       }
     } catch (error) {
       console.warn(
-        'plugin-email-manager-tencent: failed to register the workflow credential variables',
+        'plugin-email-manager-tencent: failed to register the workflow credential node',
         (error as Error)?.message,
       );
     }

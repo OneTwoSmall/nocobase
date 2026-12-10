@@ -8,15 +8,9 @@
  */
 
 /**
- * Key of the workflow `$system` variable that resolves to an account's client specific password.
- *
- * One variable per account, because the workflow template engine only resolves paths and always invokes a resolved
- * function without arguments (`Processor.getScope` + `json-templates`), so the account has to be part of the key. The
- * segments are joined with dots, hence underscores between them.
+ * Workflow node that resolves a bound Tencent Exmail account from user supplied conditions.
  */
-export function credentialVariableKey(accountId: string | number) {
-  return `txmail_${accountId}_password`;
-}
+export const TENCENT_CREDENTIAL_NODE_TYPE = 'tencentExmailCredential';
 
 /**
  * Service provider type written into `mailAccounts.type` of `@nocobase/plugin-email-manager`.

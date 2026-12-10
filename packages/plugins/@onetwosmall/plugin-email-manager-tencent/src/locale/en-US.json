@@ -12,5 +12,13 @@
   "This mailbox is already bound with another provider, unbind it first": "This mailbox is already bound with another provider, unbind it first",
   "Tencent Exmail rejected the login, check the client specific password": "Tencent Exmail rejected the login, check the client specific password",
   "Unable to connect to Tencent Exmail, please check the server settings": "Unable to connect to Tencent Exmail, please check the server settings",
-  "Please sign in first": "Please sign in first"
+  "Please sign in first": "Please sign in first",
+  "Tencent Exmail credential": "Tencent Exmail credential",
+  "Resolve a bound Tencent Exmail mailbox from conditions and use it in a mailer node.": "Resolve a bound Tencent Exmail mailbox from conditions and use it in a mailer node.",
+  "Password resolved by the credential node": "Password resolved by the credential node",
+  "User ID": "User ID",
+  "Mailbox address": "Mailbox address",
+  "A workflow variable is allowed here, for example {{variable}}. Leave it empty to ignore this condition.": "A workflow variable is allowed here, for example {{variable}}. Leave it empty to ignore this condition.",
+  "Password": "Password",
+  "The node takes the most recently updated mailbox that matches the conditions and outputs email, userId, password and smtp host/port/secure/user. Pick them from the output of this node in the mailer step.": "The node takes the most recently updated mailbox that matches the conditions and outputs email, userId, password and smtp host/port/secure/user. Pick them from the output of this node in the mailer step."
 }

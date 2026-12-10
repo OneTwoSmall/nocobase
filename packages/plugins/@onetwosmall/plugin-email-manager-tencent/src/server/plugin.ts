@@ -15,8 +15,8 @@ import type { ProviderServers, ServerEndpoint } from '../types';
 import { createTencentExmailActions } from './actions/accounts';
 import { registerTencentExmailProvider } from './register';
 import type { HostDatabase } from './tencent-exmail';
-import { TencentCredentialManager } from './workflow/credentials';
-import type { CredentialDatabaseLike, WorkflowPluginLike } from './workflow/credentials';
+import { registerTencentCredentialNode } from './workflow';
+import type { CredentialDatabaseLike, WorkflowPluginLike } from './workflow';
 
 export type TencentExmailPluginOptions = {
   /** Overrides for a tenant specific endpoint; the defaults point at Tencent's public Exmail hosts. */
@@ -31,24 +31,19 @@ export type TencentExmailPluginOptions = {
  * without it there is neither a `mailAccounts` collection nor a place to register the provider.
  */
 export class PluginEmailManagerTencentServer extends Plugin {
-  /** Publishes the stored client specific passwords to the workflow engine; absent when that plugin is disabled. */
-  private workflowCredentials?: TencentCredentialManager;
   async load() {
     this.registerLocale();
     this.app.resourceManager.define({
       name: 'tencentExmail',
-      actions: createTencentExmailActions({
-        getServers: () => this.getServers(),
-        onAccountChanged: () => this.refreshWorkflowCredentials(),
-      }),
+      actions: createTencentExmailActions({ getServers: () => this.getServers() }),
     });
     // Binding is per user and always scoped to `ctx.state.currentUser`; no action here is public.
     this.app.acl.allow('tencentExmail', ['create', 'testConnection', 'list'], 'loggedIn');
     this.hideAccountSecrets();
 
-    // Both hooks run after every plugin is loaded, so the workflow plugin exists (if enabled) and no mail was handled yet.
-    this.app.once('afterLoad', () => this.registerWorkflowCredentials());
-    this.app.on('beforeStop', () => this.workflowCredentials?.stop());
+    // Registered after every plugin is loaded: the workflow node only exists when that plugin is enabled, and no mail
+    // has been handled yet at that point.
+    this.app.once('afterLoad', () => this.registerWorkflowNode());
 
     // Plugin load order is not guaranteed: fall back to `afterLoad`, by then every plugin is initialised and no
     // mail has been handled yet.
@@ -122,49 +117,21 @@ export class PluginEmailManagerTencentServer extends Plugin {
   }
 
   /**
-   * Publishes the bound client specific passwords as `$system` variables, so the mailer node can pick one instead of
-   * storing a copy. A disabled workflow plugin is a normal configuration, not an error.
+   * Publishes the credential node to the workflow plugin. A disabled workflow plugin is a normal configuration, so a
+   * missing registration is logged at debug level only.
    */
-  private registerWorkflowCredentials() {
-    const workflow = this.getWorkflowPlugin();
-    if (!workflow?.functions) {
-      return;
-    }
-    this.workflowCredentials = new TencentCredentialManager({
-      db: this.app.db as unknown as CredentialDatabaseLike,
-      logger: this.app.logger,
-      getWorkflowPlugin: () => this.getWorkflowPlugin(),
-    });
-    this.loadWorkflowCredentials(this.workflowCredentials);
-  }
-
-  private async loadWorkflowCredentials(manager: TencentCredentialManager) {
+  private registerWorkflowNode() {
     try {
-      await manager.start();
+      registerTencentCredentialNode({
+        db: this.app.db as unknown as CredentialDatabaseLike,
+        logger: this.app.logger,
+        getWorkflowPlugin: () => this.app.pm.get('workflow') as WorkflowPluginLike | undefined,
+      });
     } catch (error) {
-      // Credential variables are an extra: a failed load must not affect syncing or sending.
-      this.app.logger.warn('plugin-email-manager-tencent: failed to load the workflow credentials', {
+      this.app.logger.warn('plugin-email-manager-tencent: failed to register the workflow credential node', {
         message: (error as Error)?.message,
       });
     }
-  }
-
-  /** Picks up a mailbox that was just bound or re-bound, without waiting for the periodic pass. */
-  private async refreshWorkflowCredentials() {
-    if (!this.workflowCredentials) {
-      return;
-    }
-    try {
-      await this.workflowCredentials.refresh();
-    } catch (error) {
-      this.app.logger.warn('plugin-email-manager-tencent: failed to refresh the workflow credentials', {
-        message: (error as Error)?.message,
-      });
-    }
-  }
-
-  private getWorkflowPlugin(): WorkflowPluginLike | undefined {
-    return this.app.pm.get('workflow') as WorkflowPluginLike | undefined;
   }
 }
 

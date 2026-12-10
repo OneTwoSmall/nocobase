@@ -12,5 +12,13 @@
   "This mailbox is already bound with another provider, unbind it first": "该邮箱已绑定其他服务商，请先解绑",
   "Tencent Exmail rejected the login, check the client specific password": "腾讯企业邮箱拒绝登录，请检查客户端专用密码",
   "Unable to connect to Tencent Exmail, please check the server settings": "无法连接腾讯企业邮箱，请检查服务器配置",
-  "Please sign in first": "请先登录"
+  "Please sign in first": "请先登录",
+  "Tencent Exmail credential": "腾讯企业邮箱凭据",
+  "Resolve a bound Tencent Exmail mailbox from conditions and use it in a mailer node.": "按条件解析已绑定的腾讯企业邮箱账号，供邮件发送节点使用。",
+  "Password resolved by the credential node": "本次执行解析出的密码",
+  "User ID": "用户 ID",
+  "Mailbox address": "邮箱地址",
+  "A workflow variable is allowed here, for example {{variable}}. Leave it empty to ignore this condition.": "可填写变量，例如 {{variable}}；留空表示不限制该条件。",
+  "Password": "密码",
+  "The node takes the most recently updated mailbox that matches the conditions and outputs email, userId, password and smtp host/port/secure/user. Pick them from the output of this node in the mailer step.": "节点取满足条件、最近更新的一条账号，输出 email、userId、password 以及 smtp 主机/端口/加密方式/用户名；在邮件发送节点里从「节点数据」中选择本节点的这些字段。"
 }
