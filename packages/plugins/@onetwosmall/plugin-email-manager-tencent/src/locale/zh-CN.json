@@ -13,7 +13,7 @@
   "Tencent Exmail rejected the login, check the client specific password": "腾讯企业邮箱拒绝登录，请检查客户端专用密码",
   "Unable to connect to Tencent Exmail, please check the server settings": "无法连接腾讯企业邮箱，请检查服务器配置",
   "Please sign in first": "请先登录",
-  "Tencent Exmail credential": "腾讯企业邮箱凭据",
+  "Tencent Exmail credential": "腾讯邮箱凭据",
   "Resolve a bound Tencent Exmail mailbox from conditions and use it in a mailer node.": "按条件解析已绑定的腾讯企业邮箱账号，供邮件发送节点使用。",
   "Password resolved by the credential node": "本次执行解析出的密码",
   "User ID": "用户 ID",
