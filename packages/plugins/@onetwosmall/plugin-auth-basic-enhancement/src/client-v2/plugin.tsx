@@ -35,6 +35,21 @@ export class PluginAuthBasicEnhancementClient extends Plugin {
       signUpFormLoader: () => import('./forms/BasicEnhancementSignUpForm'),
       adminSettingsFormLoader: () => import('./forms/BasicEnhancementAdminSettings'),
     });
+
+    // Send quota + the release list live on their own settings page: they apply immediately, which a
+    // form inside the authenticator drawer (saved as a whole) cannot express.
+    this.pluginSettingsManager.addMenuItem({
+      key: NAMESPACE,
+      title: this.app.i18n.t('Basic sign-in enhancement', { ns: NAMESPACE }),
+      icon: 'SafetyOutlined',
+      aclSnippet: 'pm.auth-basic-enhancement',
+    });
+    this.pluginSettingsManager.addPageTabItem({
+      menuKey: NAMESPACE,
+      key: 'index',
+      title: this.app.i18n.t('Send limit', { ns: NAMESPACE }),
+      componentLoader: () => import('./pages/ThrottleSettingsPage'),
+    });
   }
 }
 

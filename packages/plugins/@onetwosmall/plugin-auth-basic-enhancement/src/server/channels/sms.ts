@@ -9,7 +9,16 @@
 
 import { CODE_STATUS_UNUSED, SMSOTPVerification } from '@nocobase/plugin-verification';
 import { randomInt, randomUUID } from 'crypto';
-import { CHANNEL_SMS, MSG_INTERNAL_UNAVAILABLE, MSG_VERIFICATION_UNAVAILABLE, NAMESPACE } from '../../constants';
+import {
+  CHANNEL_SMS,
+  ERR_PROVIDER_RATE_LIMIT,
+  ERR_PROVIDER_UNAVAILABLE,
+  ERR_SEND_CODE_COOLDOWN,
+  MSG_INTERNAL_UNAVAILABLE,
+  MSG_VERIFICATION_UNAVAILABLE,
+  NAMESPACE,
+} from '../../constants';
+import { maskTarget } from '../verification-options';
 import type { VerificationChannel } from '../channel-manager';
 
 /** Verification type provided by `plugin-verification` for SMS one-time codes. */
@@ -57,9 +66,16 @@ export const smsChannel: VerificationChannel = {
       },
     });
     if (pending) {
-      const seconds = Math.max(1, Math.ceil((new Date(pending.get('expiresAt')).getTime() - Date.now()) / 1000));
+      const expiresAt = new Date(pending.get('expiresAt'));
+      const seconds = Math.max(1, Math.ceil((expiresAt.getTime() - Date.now()) / 1000));
+      // The cooldown is per receiver: log it, otherwise a blocked visitor looks like a broken channel.
+      ctx.log.warn(
+        `[auth-basic-enhancement] send-code cooldown rule=pending-code action=${action} receiver=${maskTarget(
+          receiver,
+        )} expiresAt=${expiresAt.toISOString()} remaining=${seconds}s`,
+      );
       ctx.throw(429, {
-        code: 'RateLimit',
+        code: ERR_SEND_CODE_COOLDOWN,
         message: ctx.t("Please don't retry in {{time}} seconds", { time: seconds, ns: NAMESPACE }),
       });
     }
@@ -68,20 +84,29 @@ export const smsChannel: VerificationChannel = {
     try {
       await provider.send(receiver, { code });
     } catch (error) {
-      switch (error?.name) {
+      const message = (error as Error)?.message || String(error);
+      switch ((error as Error)?.name) {
         case 'InvalidReceiver':
           return ctx.throw(400, {
             code: 'InvalidReceiver',
             message: ctx.t('Not a valid cellphone number, please re-enter', { ns: NAMESPACE }),
           });
         case 'RateLimit':
-          return ctx.throw(429, ctx.t('You are trying so frequently, please slow down', { ns: NAMESPACE }));
+          // A provider-side frequency limit and a broken channel look identical to the visitor, so the
+          // raw provider message must reach the log — dropping it is what turns this into a mystery.
+          ctx.log.error(`[auth-basic-enhancement] SMS provider rate limited: ${message}`);
+          return ctx.throw(429, {
+            code: ERR_PROVIDER_RATE_LIMIT,
+            message: ctx.t('The SMS channel is temporarily rate limited, please try again later', { ns: NAMESPACE }),
+          });
         default:
-          ctx.log.error(error);
-          return ctx.throw(
-            500,
-            ctx.t('Verification send failed, please try later or contact to administrator', { ns: NAMESPACE }),
-          );
+          ctx.log.error(`[auth-basic-enhancement] SMS provider failed: ${message}`);
+          return ctx.throw(500, {
+            code: ERR_PROVIDER_UNAVAILABLE,
+            message: ctx.t('Verification send failed, please try later or contact to administrator', {
+              ns: NAMESPACE,
+            }),
+          });
       }
     }
 
