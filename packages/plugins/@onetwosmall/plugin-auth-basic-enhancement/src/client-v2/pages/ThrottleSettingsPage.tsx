@@ -40,6 +40,19 @@ type LockRow = {
   releasedBy?: string;
 };
 
+type ApiError = { response?: { data?: { errors?: { message?: string }[] } }; message?: string };
+
+/**
+ * Text of a failed request.
+ *
+ * The server already answers with a human message (for example "无权限"), so surface that one instead of
+ * stacking a generic "failed to load" on top of the global error toast.
+ */
+function apiErrorText(error: unknown): string | undefined {
+  const err = error as ApiError;
+  return err?.response?.data?.errors?.[0]?.message || err?.message;
+}
+
 /** Quota form: the two numbers are validated as a pair, mirroring the server-side normaliser. */
 function SendLimitForm() {
   const app = useApp();
@@ -62,10 +75,10 @@ function SendLimitForm() {
   useEffect(() => {
     const load = async () => {
       try {
-        const response = await app.apiClient.resource('basicEnhancementThrottle').getSettings();
+        const response = await app.apiClient.resource('basicEnhancementThrottle').getSettings({}, { skipNotify: true });
         applySettings(response?.data?.data);
       } catch (error) {
-        message.error(t('Failed to load'));
+        message.error(apiErrorText(error) || t('Failed to load'));
       } finally {
         setLoading(false);
       }
@@ -76,11 +89,13 @@ function SendLimitForm() {
   const onFinish = async (values: Settings) => {
     setSaving(true);
     try {
-      const response = await app.apiClient.resource('basicEnhancementThrottle').updateSettings({ values });
+      const response = await app.apiClient
+        .resource('basicEnhancementThrottle')
+        .updateSettings({ values }, { skipNotify: true });
       applySettings(response?.data?.data);
       message.success(t('Saved'));
     } catch (error) {
-      message.error(t('Failed to load'));
+      message.error(apiErrorText(error) || t('Failed to save'));
     } finally {
       setSaving(false);
     }
@@ -199,14 +214,17 @@ function LockList() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const response = await app.apiClient.resource('basicEnhancementThrottle').listLocks({
-        // Empty string means "all": the server only filters when a status is given.
-        values: { status: statusFilter, pageSize: 100 },
-      });
+      const response = await app.apiClient.resource('basicEnhancementThrottle').listLocks(
+        {
+          // Empty string means "all": the server only filters when a status is given.
+          values: { status: statusFilter, pageSize: 100 },
+        },
+        { skipNotify: true },
+      );
       setRows(response?.data?.data?.data || []);
       setSelected([]);
     } catch (error) {
-      message.error(t('Failed to load'));
+      message.error(apiErrorText(error) || t('Failed to load'));
     } finally {
       setLoading(false);
     }
@@ -218,11 +236,13 @@ function LockList() {
 
   const release = async (ids: number[]) => {
     try {
-      const response = await app.apiClient.resource('basicEnhancementThrottle').releaseLocks({ values: { ids } });
+      const response = await app.apiClient
+        .resource('basicEnhancementThrottle')
+        .releaseLocks({ values: { ids } }, { skipNotify: true });
       message.success(`${t('Release')} ${response?.data?.data?.released ?? 0}`);
       await load();
     } catch (error) {
-      message.error(t('Failed to load'));
+      message.error(apiErrorText(error) || t('Failed to load'));
     }
   };
 
