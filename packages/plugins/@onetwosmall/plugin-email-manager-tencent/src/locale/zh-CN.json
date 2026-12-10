@@ -18,7 +18,11 @@
   "Password resolved by the credential node": "本次执行解析出的密码",
   "User ID": "用户 ID",
   "Mailbox address": "邮箱地址",
-  "A workflow variable is allowed here, for example {{variable}}. Leave it empty to ignore this condition.": "可填写变量，例如 {{variable}}；留空表示不限制该条件。",
   "Password": "密码",
-  "The node takes the most recently updated mailbox that matches the conditions and outputs email, userId, password and smtp host/port/secure/user. Pick them from the output of this node in the mailer step.": "节点取满足条件、最近更新的一条账号，输出 email、userId、password 以及 smtp 主机/端口/加密方式/用户名；在邮件发送节点里从「节点数据」中选择本节点的这些字段。"
+  "Pick a variable such as the applicant of the current record, or type the user ID.": "可选择变量（例如当前记录的申请人），也可直接输入用户 ID。",
+  "Pick a variable or type the mailbox address.": "可选择变量，也可直接输入邮箱地址。",
+  "How the mailbox is resolved": "邮箱账号的匹配方式",
+  "Both conditions are applied together; a condition left empty is ignored.": "两个条件同时生效，留空的条件不参与筛选。",
+  "The most recently updated mailbox that matches the conditions is used.": "命中多个账号时，取最近更新的那一个。",
+  "Outputs": "输出字段"
 }
