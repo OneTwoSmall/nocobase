@@ -13,7 +13,7 @@
   "Tencent Exmail rejected the login, check the client specific password": "Tencent Exmail rejected the login, check the client specific password",
   "Unable to connect to Tencent Exmail, please check the server settings": "Unable to connect to Tencent Exmail, please check the server settings",
   "Please sign in first": "Please sign in first",
-  "Tencent Exmail credential": "Tencent Exmail credential",
+  "Tencent Exmail credential": "Exmail credential",
   "Resolve a bound Tencent Exmail mailbox from conditions and use it in a mailer node.": "Resolve a bound Tencent Exmail mailbox from conditions and use it in a mailer node.",
   "Password resolved by the credential node": "Password resolved by the credential node",
   "User ID": "User ID",

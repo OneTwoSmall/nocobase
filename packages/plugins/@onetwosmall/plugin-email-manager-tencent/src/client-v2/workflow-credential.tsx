@@ -24,6 +24,40 @@ export interface WorkflowCredentialOptions {
   logger?: { warn(message: string, meta?: Record<string, unknown>): void };
 }
 
+/** One selectable output of the node, keyed by the field name a mailer node picks from this node's data. */
+const CREDENTIAL_OUTPUTS: Array<{ value: string; label: string }> = [
+  { value: 'password', label: 'Password' },
+  { value: 'email', label: 'Mailbox address' },
+  { value: 'userId', label: 'User ID' },
+  { value: 'smtp.host', label: 'SMTP host' },
+  { value: 'smtp.port', label: 'SMTP port' },
+  { value: 'smtp.secure', label: 'SMTP secure' },
+  { value: 'smtp.user', label: 'SMTP user' },
+];
+
+/**
+ * The node's entry in the variable picker.
+ *
+ * The leaves carry the bare field name, like every host node (`Create record → Title`): the picker already shows this
+ * node's title in the column on the left, so repeating it in every leaf only made the entries and the variable tags
+ * unreadably long.
+ */
+export function buildCredentialVariables({
+  key,
+  title,
+  t,
+}: {
+  key: string;
+  title?: string;
+  t: (key: string) => string;
+}) {
+  return {
+    value: key,
+    label: title,
+    children: CREDENTIAL_OUTPUTS.map((output) => ({ value: output.value, label: t(output.label) })),
+  };
+}
+
 /**
  * The base class of the workflow instructions, taken from an already registered node.
  *
@@ -81,20 +115,7 @@ export async function registerWorkflowCredentialNode({ app, t, logger }: Workflo
     }
 
     useVariables({ key, title }: { key: string; title?: string }) {
-      const label = (name: string) => `${title ?? key} / ${name}`;
-      return {
-        value: key,
-        label: title,
-        children: [
-          { value: 'password', label: label(t('Password')) },
-          { value: 'email', label: label(t('Mailbox address')) },
-          { value: 'userId', label: label(t('User ID')) },
-          { value: 'smtp.host', label: label('SMTP host') },
-          { value: 'smtp.port', label: label('SMTP port') },
-          { value: 'smtp.secure', label: label('SMTP secure') },
-          { value: 'smtp.user', label: label('SMTP user') },
-        ],
-      };
+      return buildCredentialVariables({ key, title, t });
     }
   }
 
