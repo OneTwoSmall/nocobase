@@ -117,5 +117,6 @@
   "Too many wrong passwords for this account. Please try again in {{window}} minutes, or contact the administrator.": "Too many wrong passwords for this account. Please try again in {{window}} minutes, or contact the administrator.",
   "This {{field}} is already registered. Please sign in instead, or use another one.": "This {{field}} is already registered. Please sign in instead, or use another one.",
   "Verification is temporarily unavailable. Please try again later or contact the administrator": "Verification is temporarily unavailable. Please try again later or contact the administrator",
-  "Verification is temporarily unavailable. Please try again later": "Verification is temporarily unavailable. Please try again later"
+  "Verification is temporarily unavailable. Please try again later": "Verification is temporarily unavailable. Please try again later",
+  "Failed to save": "Failed to save"
 }

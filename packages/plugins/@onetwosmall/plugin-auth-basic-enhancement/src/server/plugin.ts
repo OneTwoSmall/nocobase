@@ -98,13 +98,20 @@ export class PluginAuthBasicEnhancementServer extends Plugin {
     this.app.resourceManager.define(sendCodeResource);
     this.app.acl.allow('basicEnhancement', 'sendCode');
 
-    // Quota tuning and release are destructive, so they stay with `root` for now; grant other roles
-    // explicitly in the ACL UI (`basicEnhancementThrottle:*`) if an operator should own them.
+    // Quota tuning and release are destructive, so they stay with the built-in administrator roles.
+    //
+    // A predicate is required here: the third argument of `acl.allow` is a *condition name*, not a
+    // role (`'root'` is not a registered condition and therefore silently grants nothing), and the
+    // `admin` role strategy only lists the standard CRUD verbs, which do not cover custom action
+    // names such as `listLocks`. Root already bypasses ACL, so the predicate mainly serves `admin`.
     this.app.resourceManager.define(throttleAdminResource);
     this.app.acl.allow(
       'basicEnhancementThrottle',
       ['listLocks', 'releaseLocks', 'getSettings', 'updateSettings', 'diagnose'],
-      'root',
+      (ctx) => {
+        const roles: string[] = ctx.state?.currentRoles || [ctx.state?.currentRole];
+        return roles.includes('root') || roles.includes('admin');
+      },
     );
 
     this.app.authManager.registerTypes(AUTH_TYPE, {
