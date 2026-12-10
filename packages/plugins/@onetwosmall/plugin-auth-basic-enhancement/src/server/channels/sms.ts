@@ -76,7 +76,10 @@ export const smsChannel: VerificationChannel = {
       );
       ctx.throw(429, {
         code: ERR_SEND_CODE_COOLDOWN,
-        message: ctx.t("Please don't retry in {{time}} seconds", { time: seconds, ns: NAMESPACE }),
+        message: ctx.t('A code has already been sent. Please request a new one in {{time}} seconds.', {
+          time: seconds,
+          ns: NAMESPACE,
+        }),
       });
     }
 
@@ -89,7 +92,9 @@ export const smsChannel: VerificationChannel = {
         case 'InvalidReceiver':
           return ctx.throw(400, {
             code: 'InvalidReceiver',
-            message: ctx.t('Not a valid cellphone number, please re-enter', { ns: NAMESPACE }),
+            message: ctx.t('That phone number does not look right. Please check it and try again.', {
+              ns: NAMESPACE,
+            }),
           });
         case 'RateLimit':
           // A provider-side frequency limit and a broken channel look identical to the visitor, so the
@@ -97,15 +102,16 @@ export const smsChannel: VerificationChannel = {
           ctx.log.error(`[auth-basic-enhancement] SMS provider rate limited: ${message}`);
           return ctx.throw(429, {
             code: ERR_PROVIDER_RATE_LIMIT,
-            message: ctx.t('The SMS channel is temporarily rate limited, please try again later', { ns: NAMESPACE }),
+            message: ctx.t('The SMS channel is busy right now. Please try again in a minute.', { ns: NAMESPACE }),
           });
         default:
           ctx.log.error(`[auth-basic-enhancement] SMS provider failed: ${message}`);
           return ctx.throw(500, {
             code: ERR_PROVIDER_UNAVAILABLE,
-            message: ctx.t('Verification send failed, please try later or contact to administrator', {
-              ns: NAMESPACE,
-            }),
+            message: ctx.t(
+              'The verification code could not be sent. Please try again later, or contact the administrator.',
+              { ns: NAMESPACE },
+            ),
           });
       }
     }

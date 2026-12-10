@@ -18,6 +18,7 @@ import {
   NAMESPACE,
   SIGN_IN_ACTION,
   SIGN_UP_ACTION,
+  targetFieldLabel,
 } from '../constants';
 import { assertSignupFieldsAvailable } from './availability';
 import type { VerificationChannel } from './channel-manager';
@@ -110,9 +111,9 @@ export class BasicEnhancementAuth extends BasicAuth {
     if (!receiver) {
       ctx.throw(
         403,
-        ctx.t('Your account has no {{field}} bound, please contact the administrator', {
+        ctx.t('Your account has no {{field}} bound yet. Please contact the administrator.', {
           ns: NAMESPACE,
-          field,
+          field: targetFieldLabel((key) => ctx.t(key, { ns: NAMESPACE }), field),
         }),
       );
     }
@@ -224,8 +225,10 @@ export class BasicEnhancementAuth extends BasicAuth {
     }
     await clearSignInFailures(ctx, account);
     if (!user) {
+      // Same wording as a wrong password: telling the visitor that the account does not exist
+      // would turn the sign-in form into an account enumeration oracle.
       ctx.throw(401, {
-        message: ctx.t('User not found. Please sign in again to continue.', { ns: NAMESPACE }),
+        message: ctx.t('Incorrect account or password.', { ns: NAMESPACE }),
         code: 'NOT_EXIST_USER',
       });
     }
@@ -238,9 +241,9 @@ export class BasicEnhancementAuth extends BasicAuth {
       if (!target) {
         ctx.throw(
           403,
-          ctx.t('Your account has no {{field}} bound, please contact the administrator', {
+          ctx.t('Your account has no {{field}} bound yet. Please contact the administrator.', {
             ns: NAMESPACE,
-            field: channel.field,
+            field: targetFieldLabel((key) => ctx.t(key, { ns: NAMESPACE }), channel.field),
           }),
         );
       }
@@ -264,7 +267,7 @@ export class BasicEnhancementAuth extends BasicAuth {
       const ticket = String(values.ticket || '');
       const ticketUserId = await this.plugin.getSignInTicketUserId(ticket);
       if (!ticketUserId || ticketUserId !== userId) {
-        ctx.throw(401, ctx.t('The verification has expired, please sign in again', { ns: NAMESPACE }));
+        ctx.throw(401, ctx.t('This verification step has timed out. Please sign in again.', { ns: NAMESPACE }));
       }
       const verifiedCode = await this.verifyCode(SIGN_IN_ACTION, verifier, receiver, channel.field, userId);
       await verifiedCode.consume();

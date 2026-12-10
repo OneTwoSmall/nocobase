@@ -1,4 +1,4 @@
-﻿{
+{
   "Password": "密码",
   "Confirm password": "确认密码",
   "Please enter a password": "请输入密码",
@@ -101,5 +101,21 @@
   "Password sign-in limits are configured in Settings → Security → Password policy.": "密码错误仍在本插件内按账号计次（5 分钟内最多 10 次）；账号锁定及其阈值在「设置 → 安全性 → 密码策略」中配置。",
   "Failed to load": "加载失败",
   "Refresh": "刷新",
-  "Basic sign-in enhancement": "基础登录增强"
+  "Basic sign-in enhancement": "基础登录增强",
+  "This sign-in method is unavailable. Please refresh the page and try again.": "当前登录方式不可用，请刷新页面后重试。",
+  "Verification is not enabled for this action. Please contact the administrator.": "该操作暂未开启验证码校验，请联系管理员。",
+  "Please enter your {{field}} first.": "请先填写{{field}}。",
+  "Please check the value you entered and try again.": "请检查输入内容后重试。",
+  "Your account has no {{field}} bound yet. Please contact the administrator.": "当前账号尚未绑定{{field}}，请联系管理员。",
+  "This verification step has timed out. Please sign in again.": "本次验证已超时，请重新登录后再试。",
+  "Incorrect account or password.": "账号或密码不正确。",
+  "A code has already been sent. Please request a new one in {{time}} seconds.": "验证码已发送，请在 {{time}} 秒后重新获取。",
+  "That phone number does not look right. Please check it and try again.": "手机号格式不正确，请检查后重试。",
+  "The SMS channel is busy right now. Please try again in a minute.": "短信通道繁忙，请 1 分钟后再试。",
+  "The verification code could not be sent. Please try again later, or contact the administrator.": "验证码发送失败，请稍后重试；若持续失败，请联系管理员。",
+  "You have reached the limit of {{max}} verification codes within {{window}} minutes. Please try again later, or contact the administrator.": "在 {{window}} 分钟内最多可获取 {{max}} 次验证码，已达上限。请稍后再试，或联系管理员。",
+  "Too many wrong passwords for this account. Please try again in {{window}} minutes, or contact the administrator.": "该账号密码错误次数过多，请在 {{window}} 分钟后再试，或联系管理员。",
+  "This {{field}} is already registered. Please sign in instead, or use another one.": "该{{field}}已被注册，请直接登录或更换一个。",
+  "Verification is temporarily unavailable. Please try again later or contact the administrator": "验证服务暂不可用，请稍后重试或联系管理员。",
+  "Verification is temporarily unavailable. Please try again later": "验证服务暂不可用，请稍后重试。"
 }

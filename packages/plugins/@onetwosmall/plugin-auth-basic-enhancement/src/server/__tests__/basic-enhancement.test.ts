@@ -372,7 +372,9 @@ describe('auth-basic-enhancement', () => {
 
     const blocked = await sendCode({ action: 'signUp', receiver });
     expect(blocked.status).toBe(429);
-    expect(blocked.body.errors[0].message).toMatch(/too many verification codes|验证码/);
+    expect(blocked.body.errors[0].message).toMatch(/reached the limit|已达上限/);
+    // The message must state the rule, not just "too many": max and window are part of it.
+    expect(blocked.body.errors[0].message).toMatch(/10 minutes|10 分钟/);
 
     const lock = await db
       .getRepository('basicEnhancementThrottleLocks')
@@ -410,7 +412,7 @@ describe('auth-basic-enhancement', () => {
 
     const blocked = await postAsAuthenticator('/auth:signIn').send({ account: 'guess-me', password: 'wrong-password' });
     expect(blocked.statusCode).toBe(429);
-    expect(blocked.body.errors[0].message).toMatch(/Too many failed attempts|失败次数过多/);
+    expect(blocked.body.errors[0].message).toMatch(/wrong passwords|密码错误/);
   });
 
   it('a correct password clears the failure counter', async () => {

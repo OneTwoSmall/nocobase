@@ -35,7 +35,7 @@ export async function assertSignupFieldsAvailable(ctx: Context, values: Record<s
       ctx.log.warn(`[auth-basic-enhancement] sign-up rejected: ${field} is already registered`);
       ctx.throw(
         400,
-        ctx.t('This {{field}} is already registered, please use another one', {
+        ctx.t('This {{field}} is already registered. Please sign in instead, or use another one.', {
           ns: NAMESPACE,
           field: ctx.t(FIELD_LABELS[field], { ns: NAMESPACE }),
         }),

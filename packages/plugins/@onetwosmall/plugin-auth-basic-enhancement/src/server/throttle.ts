@@ -68,7 +68,14 @@ export async function assertSendCodeAllowed(ctx: Context, scene: string, receive
     });
     ctx.throw(429, {
       code: ERR_SEND_CODE_QUOTA,
-      message: ctx.t('You have requested too many verification codes, please try again later', { ns: NAMESPACE }),
+      message: ctx.t(
+        'You have reached the limit of {{max}} verification codes within {{window}} minutes. Please try again later, or contact the administrator.',
+        {
+          max: settings.sendCodeMax,
+          window: Math.max(1, Math.round(settings.sendCodeWindowSeconds / 60)),
+          ns: NAMESPACE,
+        },
+      ),
     });
   }
 
@@ -95,7 +102,10 @@ export async function assertSignInAllowed(ctx: Context, account: string) {
     );
     ctx.throw(429, {
       code: ERR_SIGN_IN_QUOTA,
-      message: ctx.t('Too many failed attempts, please try again later', { ns: NAMESPACE }),
+      message: ctx.t(
+        'Too many wrong passwords for this account. Please try again in {{window}} minutes, or contact the administrator.',
+        { window: Math.max(1, Math.round(SIGN_IN_ACCOUNT_QUOTA.windowMs / 60000)), ns: NAMESPACE },
+      ),
     });
   }
 }
