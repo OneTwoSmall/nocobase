@@ -11,7 +11,7 @@ import { Context, Next } from '@nocobase/actions';
 import { CODE_STATUS_UNUSED } from '@nocobase/plugin-verification';
 import { LOCKS_COLLECTION, NAMESPACE } from '../../constants';
 import type PluginAuthBasicEnhancementServer from '../plugin';
-import { releaseThrottleLocks, sendCodeReceiverKey } from '../throttle-locks';
+import { expireThrottleLocks, releaseThrottleLocks, sendCodeReceiverKey } from '../throttle-locks';
 import { getThrottleSettings, saveThrottleSettings } from '../throttle-settings';
 
 type Values = Record<string, unknown> & {
@@ -34,9 +34,15 @@ function getValues(ctx: Context): Values {
 /** Paginated view of the throttled targets, newest first. */
 async function listLocks(ctx: Context, next: Next) {
   const { target, scene, status = 'locked', page = 1, pageSize = 20 } = getValues(ctx);
+  // Expire first: the counter is gone once the window elapses, so the list must not keep
+  // claiming "locked" for a target that can already request codes again.
+  await expireThrottleLocks(ctx);
   const filter: Record<string, unknown> = {};
   if (status) {
     filter.status = status;
+    if (status === 'locked') {
+      filter.expiresAt = { $dateAfter: new Date() };
+    }
   }
   if (scene) {
     filter.scene = scene;
@@ -113,6 +119,7 @@ async function updateSettings(ctx: Context, next: Next) {
 async function diagnose(ctx: Context, next: Next) {
   const { target, scene = 'signIn' } = getValues(ctx);
   const receiver = target == null ? '' : String(target);
+  await expireThrottleLocks(ctx);
   const settings = await getThrottleSettings(ctx);
 
   const plugin = ctx.app.getPlugin(NAMESPACE) as PluginAuthBasicEnhancementServer | undefined;
