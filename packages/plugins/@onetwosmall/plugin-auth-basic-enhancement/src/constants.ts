@@ -19,6 +19,15 @@ export const NAMESPACE = name;
 /** Client-side i18n namespace (`src/locale/*.json`). */
 export const CLIENT_NAMESPACE = 'auth-basic-enhancement';
 
+/**
+ * Key of the plugin's entry in the settings center (`/admin/settings/<key>`).
+ *
+ * It must be a slug: the settings manager splits a page name on the first `.` and builds the route
+ * path from the key, so a scoped package name (`@scope/name`) would produce a path with a nested
+ * `/` and a menu the settings center cannot route to.
+ */
+export const SETTINGS_MENU_KEY = CLIENT_NAMESPACE;
+
 /** Verification scene used to filter selectable verifiers in the admin form. */
 export const VERIFICATION_SCENE = 'auth-basic-enhancement';
 

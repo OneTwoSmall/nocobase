@@ -118,5 +118,7 @@
   "This {{field}} is already registered. Please sign in instead, or use another one.": "This {{field}} is already registered. Please sign in instead, or use another one.",
   "Verification is temporarily unavailable. Please try again later or contact the administrator": "Verification is temporarily unavailable. Please try again later or contact the administrator",
   "Verification is temporarily unavailable. Please try again later": "Verification is temporarily unavailable. Please try again later",
-  "Failed to save": "Failed to save"
+  "Failed to save": "Failed to save",
+  "Applies to every authenticator; changes take effect immediately.": "Applies to every authenticator; changes take effect immediately.",
+  "View blocked numbers": "View blocked numbers"
 }

@@ -11,6 +11,7 @@ import { VerifierSelect } from '@nocobase/plugin-verification/client-v2';
 import { Alert, Checkbox, Form, Input, Radio, Typography } from 'antd';
 import React from 'react';
 import { VERIFICATION_SCENE } from '../../constants';
+import SendLimitEditor from '../components/SendLimitEditor';
 import { useAuthBasicEnhancementTranslation } from '../locale';
 
 const CHANNEL_NONE = 'none';
@@ -50,6 +51,7 @@ export default function BasicEnhancementAdminSettings() {
 
   return (
     <>
+      <SendLimitEditor />
       <Typography.Title level={5} style={{ marginTop: 0 }}>
         {t('Verification')}
       </Typography.Title>

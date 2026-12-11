@@ -9,7 +9,7 @@
 
 import { Plugin } from '@nocobase/client-v2';
 import PluginAuthClientV2 from '@nocobase/plugin-auth/client-v2';
-import { AUTH_TYPE, CLIENT_NAMESPACE, NAMESPACE } from '../constants';
+import { AUTH_TYPE, CLIENT_NAMESPACE, NAMESPACE, SETTINGS_MENU_KEY } from '../constants';
 import enUS from '../locale/en-US.json';
 import zhCN from '../locale/zh-CN.json';
 
@@ -39,13 +39,16 @@ export class PluginAuthBasicEnhancementClient extends Plugin {
     // Send quota + the release list live on their own settings page: they apply immediately, which a
     // form inside the authenticator drawer (saved as a whole) cannot express.
     this.pluginSettingsManager.addMenuItem({
-      key: NAMESPACE,
+      key: SETTINGS_MENU_KEY,
       title: this.app.i18n.t('Basic sign-in enhancement', { ns: NAMESPACE }),
       icon: 'SafetyOutlined',
       aclSnippet: 'pm.auth-basic-enhancement',
+      // Pinned: the quota is the only place an administrator can tune or unblock sending,
+      // and in the plain list it is easy to miss among platform menus.
+      isPinned: true,
     });
     this.pluginSettingsManager.addPageTabItem({
-      menuKey: NAMESPACE,
+      menuKey: SETTINGS_MENU_KEY,
       key: 'index',
       title: this.app.i18n.t('Send limit', { ns: NAMESPACE }),
       componentLoader: () => import('./pages/ThrottleSettingsPage'),
