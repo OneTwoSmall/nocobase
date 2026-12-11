@@ -12,6 +12,7 @@ import VerificationPlugin from '@nocobase/plugin-verification';
 import { createMockServer, MockServer } from '@nocobase/test';
 import { AUTH_TYPE } from '../../constants';
 import { FALLBACK_POLICY, normalizePasswordPolicy } from '../password-policy';
+import { normalizeThrottleSettings } from '../throttle-settings';
 
 class FakeProvider {
   /** Receivers this provider was asked to deliver to, so tests can assert nothing was sent. */
@@ -605,7 +606,13 @@ describe('auth-basic-enhancement', () => {
 
     const saved = await agent.resource('basicEnhancementThrottle').updateSettings({ values: { sendCodeMax: 0 } });
     expect(saved.status).toBe(200);
-    expect(saved.body.data).toEqual({ sendCodeMax: 0, sendCodeWindowSeconds: 0 });
+    expect(saved.body.data).toEqual({
+      sendCodeMax: 0,
+      sendCodeWindowSeconds: 0,
+      passwordMaxAttempts: 10,
+      passwordWindowSeconds: 300,
+      passwordLockoutSeconds: 300,
+    });
 
     // Disabled quota: the same receiver may ask again as soon as its code is spent.
     const receiver = '13900000041';
@@ -614,5 +621,97 @@ describe('auth-basic-enhancement', () => {
     expect((await sendCode({ action: 'signUp', receiver })).status).toBe(200);
     const locks = await db.getRepository('basicEnhancementThrottleLocks').count({ filter: { target: receiver } });
     expect(locks).toBe(0);
+  });
+  it('normalises the local password limit and keeps 0 meaningful', () => {
+    expect(
+      normalizeThrottleSettings({ passwordMaxAttempts: 3, passwordWindowSeconds: 60, passwordLockoutSeconds: 30 }),
+    ).toMatchObject({ passwordMaxAttempts: 3, passwordWindowSeconds: 60, passwordLockoutSeconds: 30 });
+    // 0 attempts turns the limit off; the stored numbers are kept for when it is switched back on.
+    expect(normalizeThrottleSettings({ passwordMaxAttempts: 0 })).toMatchObject({
+      passwordMaxAttempts: 0,
+      passwordWindowSeconds: 300,
+      passwordLockoutSeconds: 300,
+    });
+    // While the limit is on, a window below the floor is lifted: a 1 second window would count almost nothing.
+    expect(normalizeThrottleSettings({ passwordMaxAttempts: 5, passwordWindowSeconds: 1 })).toMatchObject({
+      passwordWindowSeconds: 30,
+    });
+    // Values are bounded, so a typo cannot stall the limiter for a year.
+    expect(normalizeThrottleSettings({ passwordMaxAttempts: 9999, passwordLockoutSeconds: 999999 })).toMatchObject({
+      passwordMaxAttempts: 100,
+      passwordLockoutSeconds: 86400,
+    });
+  });
+
+  it('applies the configured local password limit', async () => {
+    await createAuthenticator({ verification: { channel: 'none' } });
+    await db.getRepository('users').create({
+      values: { username: 'cfg-me', phone: '13800138025', password: 'p@ssword1' },
+    });
+
+    const saved = await agent.resource('basicEnhancementThrottle').updateSettings({
+      values: {
+        sendCodeMax: 5,
+        sendCodeWindowSeconds: 600,
+        passwordMaxAttempts: 3,
+        passwordWindowSeconds: 60,
+        passwordLockoutSeconds: 30,
+      },
+    });
+    expect(saved.status).toBe(200);
+
+    // The sign-in path must read the configured numbers, not the shipped constants.
+    const settings = await agent.resource('basicEnhancementThrottle').getSettings({ values: {} });
+    expect(settings.body.data.passwordPolicy).toEqual({
+      mode: 'local',
+      maxSignInAttempts: 3,
+      intervalSeconds: 60,
+      lockoutSeconds: 30,
+    });
+
+    for (let index = 0; index < 2; index++) {
+      const rejected = await postAsAuthenticator('/auth:signIn').send({
+        account: 'cfg-me',
+        password: 'wrong-password',
+      });
+      expect(rejected.statusCode).toBe(401);
+    }
+    const locked = await postAsAuthenticator('/auth:signIn').send({ account: 'cfg-me', password: 'wrong-password' });
+    expect(locked.statusCode).toBe(423);
+
+    const row = await db.getRepository('basicEnhancementThrottleLocks').findOne({ filter: { scene: 'password' } });
+    expect(row).toBeTruthy();
+    expect(row.get('maxCount')).toBe(3);
+    expect(row.get('windowSeconds')).toBe(60);
+    // The lock lasts the configured 30 seconds, not the old fixed five minutes.
+    const remaining = Math.round((new Date(row.get('expiresAt') as string).getTime() - Date.now()) / 1000);
+    expect(remaining).toBeGreaterThan(20);
+    expect(remaining).toBeLessThanOrEqual(31);
+  });
+
+  it('turns the local password limit off when 0 attempts is configured', async () => {
+    await createAuthenticator({ verification: { channel: 'none' } });
+    await db.getRepository('users').create({
+      values: { username: 'off-me', phone: '13800138026', password: 'p@ssword1' },
+    });
+    await agent.resource('basicEnhancementThrottle').updateSettings({
+      values: {
+        sendCodeMax: 5,
+        sendCodeWindowSeconds: 600,
+        passwordMaxAttempts: 0,
+        passwordWindowSeconds: 300,
+        passwordLockoutSeconds: 300,
+      },
+    });
+
+    for (let index = 0; index < 12; index++) {
+      const rejected = await postAsAuthenticator('/auth:signIn').send({
+        account: 'off-me',
+        password: 'wrong-password',
+      });
+      expect(rejected.statusCode).toBe(401);
+    }
+    const rows = await db.getRepository('basicEnhancementThrottleLocks').count({ filter: { scene: 'password' } });
+    expect(rows).toBe(0);
   });
 });

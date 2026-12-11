@@ -128,5 +128,9 @@
   "Unlock a locked user in Settings → Security → Locked users.": "Unlock a locked user in Settings → Security → Locked users.",
   "The password policy plugin is not enabled, so this plugin limits password attempts itself: {{max}} wrong passwords within {{interval}} minutes, locked for {{lockout}} minutes.": "The password policy plugin is not enabled, so this plugin limits password attempts itself: {{max}} wrong passwords within {{interval}} minutes, locked for {{lockout}} minutes.",
   "Release a locked account from the \"Throttled targets\" tab below.": "Release a locked account from the \"Throttled targets\" tab below.",
-  "Password": "Password"
+  "Password": "Password",
+  "Password failure limit (local mode)": "Password failure limit (local mode)",
+  "Applies only while the password policy plugin is disabled. 0 attempts turns the limit off; 0 lockout keeps rejecting attempts without locking the account.": "Applies only while the password policy plugin is disabled. 0 attempts turns the limit off; 0 lockout keeps rejecting attempts without locking the account.",
+  "Max wrong passwords": "Max wrong passwords",
+  "Lock duration (seconds)": "Lock duration (seconds)"
 }

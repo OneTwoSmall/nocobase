@@ -8,22 +8,29 @@
  */
 
 import { Context } from '@nocobase/actions';
+import {
+  DEFAULT_PASSWORD_LOCKOUT_SECONDS,
+  DEFAULT_PASSWORD_MAX_ATTEMPTS,
+  DEFAULT_PASSWORD_WINDOW_SECONDS,
+} from '../constants';
+import { getThrottleSettings } from './throttle-settings';
 
 /** Plugin that owns the password policy and the `lockedUsers` table (professional edition). */
 const PASSWORD_POLICY_PLUGIN = 'password-policy';
 
 /**
- * Values used while the password-policy plugin is absent.
+ * Defaults of the local mode.
  *
- * They mirror the plugin's own defaults (10 attempts, no lockout) except the lockout: this plugin
- * owns the lock rows in that mode, and without a lockout the only thing that releases an account is
- * the window, which would leave a brute-forced account unusable for the whole window. A short
- * self-owned lock plus the release list keeps both security and operability.
+ * They are the shipped configuration (10 wrong passwords inside 5 minutes lock the account for 5
+ * minutes) and only the seed of the settings row — every login reads the editable values, see
+ * `readLocalPolicy`. A lockout is kept in the defaults because this plugin owns the lock rows in this
+ * mode: without one, the window is the only release, which leaves a brute-forced account unusable for
+ * the whole window.
  */
 export const FALLBACK_POLICY = {
-  maxSignInAttempts: 10,
-  intervalSeconds: 300,
-  lockoutSeconds: 300,
+  maxSignInAttempts: DEFAULT_PASSWORD_MAX_ATTEMPTS,
+  intervalSeconds: DEFAULT_PASSWORD_WINDOW_SECONDS,
+  lockoutSeconds: DEFAULT_PASSWORD_LOCKOUT_SECONDS,
 };
 
 export type PasswordPolicyMode = 'system' | 'local';
@@ -90,18 +97,32 @@ export function hasSystemPasswordPolicy(ctx: Context) {
 export async function readPasswordPolicy(ctx: Context): Promise<PasswordPolicy> {
   const plugin = getPasswordPolicyPlugin(ctx);
   if (typeof plugin?.getPasswordPolicy !== 'function') {
-    return { ...FALLBACK_POLICY, mode: 'local' };
+    return readLocalPolicy(ctx);
   }
   try {
     const options = await plugin.getPasswordPolicy();
     if (!options) {
-      return { ...FALLBACK_POLICY, mode: 'local' };
+      return readLocalPolicy(ctx);
     }
     return normalizePasswordPolicy(options);
   } catch (error) {
     ctx.log.warn(`[auth-basic-enhancement] cannot read the password policy, falling back to local: ${error}`);
-    return { ...FALLBACK_POLICY, mode: 'local' };
+    return readLocalPolicy(ctx);
   }
+}
+
+/**
+ * Thresholds of the local mode: the three numbers live in this plugin's settings row, so the
+ * administrator can tune them without touching code.
+ */
+async function readLocalPolicy(ctx: Context): Promise<PasswordPolicy> {
+  const settings = await getThrottleSettings(ctx);
+  return {
+    mode: 'local',
+    maxSignInAttempts: settings.passwordMaxAttempts,
+    intervalSeconds: settings.passwordWindowSeconds,
+    lockoutSeconds: settings.passwordLockoutSeconds,
+  };
 }
 
 function lockedUsersRepository(ctx: Context) {

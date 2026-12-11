@@ -128,5 +128,9 @@
   "Unlock a locked user in Settings → Security → Locked users.": "解禁入口：设置 → 安全性 → 已锁定用户。",
   "The password policy plugin is not enabled, so this plugin limits password attempts itself: {{max}} wrong passwords within {{interval}} minutes, locked for {{lockout}} minutes.": "未启用「密码策略」插件，密码错误次数由本插件限制：{{interval}} 分钟内错误 {{max}} 次，锁定 {{lockout}} 分钟。",
   "Release a locked account from the \"Throttled targets\" tab below.": "解禁入口：下方「受限名单」。",
-  "Password": "密码"
+  "Password": "密码",
+  "Password failure limit (local mode)": "密码失败限制（本地模式）",
+  "Applies only while the password policy plugin is disabled. 0 attempts turns the limit off; 0 lockout keeps rejecting attempts without locking the account.": "仅在「密码策略」插件未启用时生效。错误次数为 0 表示不限次；锁定时间为 0 表示只拒绝、不锁定账号。",
+  "Max wrong passwords": "错误次数上限",
+  "Lock duration (seconds)": "锁定时长（秒）"
 }
