@@ -7,10 +7,37 @@
  * For more information, please refer to: https://www.nocobase.com/agreement.
  */
 
+import { DataTypes } from '@nocobase/database';
+import type { Collection } from '@nocobase/database';
 import type { Application } from '@nocobase/server';
 
 /** Collections owned by `@nocobase/plugin-password-policy`; system mode reads or writes all three. */
 export const PASSWORD_POLICY_COLLECTIONS = ['passwordPolicy', 'lockedUsers', 'userPasswordHistory'];
+
+/**
+ * Add the columns a newer version of the plugin declares but the table does not have yet.
+ *
+ * Purely additive: an existing column keeps its type and its data, nothing is dropped, and a column
+ * whose type changed is left alone (that still needs `nocobase upgrade`, which may rewrite a table).
+ */
+async function addMissingColumns(app: Application, collection: Collection) {
+  const queryInterface = app.db.sequelize.getQueryInterface();
+  const existing = await queryInterface.describeTable(collection.name);
+  const added: string[] = [];
+  for (const [field, attribute] of Object.entries(collection.model.rawAttributes)) {
+    // Virtual attributes are computed, not columns; associations never reach `rawAttributes`.
+    if (!attribute?.type || (attribute.type as unknown) === DataTypes.VIRTUAL) {
+      continue;
+    }
+    const column = (attribute.field as string) || field;
+    if (existing[column]) {
+      continue;
+    }
+    await queryInterface.addColumn(collection.name, column, attribute);
+    added.push(column);
+  }
+  return added;
+}
 
 let provisioning: Promise<void> | null = null;
 
@@ -30,8 +57,10 @@ export function ensurePasswordPolicyTables(app: Application): Promise<void> {
   if (!provisioning) {
     provisioning = provision(app)
       .catch((error) => {
+        // A failure is not retried within this process: a missing privilege or a broken definition would
+        // otherwise repeat the DDL on every sign-in. It is logged and the caller keeps local mode.
         app.logger.error(`[auth-basic-enhancement] cannot prepare the password policy tables: ${error}`);
-        return false;
+        return true;
       })
       .then((complete) => {
         if (!complete) {
@@ -56,15 +85,23 @@ async function provision(app: Application): Promise<boolean> {
   }
 
   for (const collection of collections) {
-    if (await app.db.queryInterface.collectionTableExists(collection)) {
+    if (!(await app.db.queryInterface.collectionTableExists(collection))) {
+      // `Collection.sync()` is `model.sync({ force: false, alter: { drop: false } })`: it creates the table
+      // from the registered definition and never drops a column.
+      await collection.sync();
+      app.logger.info(
+        `[auth-basic-enhancement] created the missing "${collection.name}" table required by the password policy plugin`,
+      );
       continue;
     }
-    // `Collection.sync()` is `model.sync({ force: false, alter: { drop: false } })`: it creates the table
-    // from the registered definition and never drops a column. Only reached when the table is absent.
-    await collection.sync();
-    app.logger.info(
-      `[auth-basic-enhancement] created the missing "${collection.name}" table required by the password policy plugin`,
-    );
+    const added = await addMissingColumns(app, collection);
+    if (added.length) {
+      app.logger.info(
+        `[auth-basic-enhancement] added the missing column(s) ${added.join(', ')} to "${
+          collection.name
+        }" required by the password policy plugin`,
+      );
+    }
   }
 
   // `install()` seeds the single policy row; enabling the plugin without an upgrade skips that too.
