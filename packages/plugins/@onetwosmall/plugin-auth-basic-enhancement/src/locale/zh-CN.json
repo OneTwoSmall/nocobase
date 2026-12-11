@@ -118,5 +118,7 @@
   "This {{field}} is already registered. Please sign in instead, or use another one.": "该{{field}}已被注册，请直接登录或更换一个。",
   "Verification is temporarily unavailable. Please try again later or contact the administrator": "验证服务暂不可用，请稍后重试或联系管理员。",
   "Verification is temporarily unavailable. Please try again later": "验证服务暂不可用，请稍后重试。",
-  "Failed to save": "保存失败"
+  "Failed to save": "保存失败",
+  "Applies to every authenticator; changes take effect immediately.": "对所有认证器生效，修改后立即生效。",
+  "View blocked numbers": "查看受限号码"
 }
