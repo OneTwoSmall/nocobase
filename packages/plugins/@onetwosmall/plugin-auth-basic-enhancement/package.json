@@ -4,11 +4,12 @@
   "displayName.zh-CN": "认证：账号密码（含验证码）",
   "description": "Username/password authentication with SMS or email verification code on sign-up and sign-in.",
   "description.zh-CN": "账号密码认证，注册与登录时需通过短信或邮箱验证码校验。",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "main": "./dist/server/index.js",
   "files": [
     "dist",
-    "client-v2.js"
+    "client-v2.js",
+    "README.md"
   ],
   "license": "Apache-2.0",
   "devDependencies": {
