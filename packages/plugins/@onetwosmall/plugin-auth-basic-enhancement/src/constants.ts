@@ -71,6 +71,23 @@ export const DEFAULT_SEND_CODE_MAX = 5;
 export const DEFAULT_SEND_CODE_WINDOW_SECONDS = 600;
 
 /**
+ * Local password limit, used while `plugin-password-policy` is absent.
+ *
+ * All three numbers are editable in the settings page: the defaults are what this plugin shipped with
+ * before they became configurable (10 wrong passwords inside 5 minutes lock the account for 5 minutes).
+ */
+export const DEFAULT_PASSWORD_MAX_ATTEMPTS = 10;
+export const DEFAULT_PASSWORD_WINDOW_SECONDS = 300;
+export const DEFAULT_PASSWORD_LOCKOUT_SECONDS = 300;
+
+export const PASSWORD_MAX_ATTEMPTS_CEILING = 100;
+export const PASSWORD_WINDOW_CEILING_SECONDS = 86400;
+export const PASSWORD_LOCKOUT_CEILING_SECONDS = 86400;
+
+/** A shorter window would count so few attempts that the limit stops protecting anything. */
+export const PASSWORD_WINDOW_MIN_SECONDS = 30;
+
+/**
  * `0` turns a quota off. The two send-code numbers are validated as a pair, so a half-configured
  * quota (max without window) can never silently block every request.
  */

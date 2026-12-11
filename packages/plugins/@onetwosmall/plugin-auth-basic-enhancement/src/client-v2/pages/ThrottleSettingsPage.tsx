@@ -25,7 +25,13 @@ import {
 import React, { useCallback, useEffect, useState } from 'react';
 import { useAuthBasicEnhancementTranslation } from '../locale';
 
-type Settings = { sendCodeMax: number; sendCodeWindowSeconds: number };
+type Settings = {
+  sendCodeMax: number;
+  sendCodeWindowSeconds: number;
+  passwordMaxAttempts: number;
+  passwordWindowSeconds: number;
+  passwordLockoutSeconds: number;
+};
 
 /** Thresholds that currently govern password failures, as resolved by the server on every sign-in. */
 type PasswordPolicy = {
@@ -116,31 +122,37 @@ function SendLimitForm() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [policy, setPolicy] = useState<PasswordPolicy | null>(null);
+  // While the system policy owns the thresholds, these three inputs only show what would apply in local mode.
+  const systemMode = policy?.mode === 'system';
 
   const applySettings = useCallback(
     (settings?: Partial<Settings>) => {
       form.setFieldsValue({
         sendCodeMax: Number(settings?.sendCodeMax ?? 0),
         sendCodeWindowSeconds: Number(settings?.sendCodeWindowSeconds ?? 0),
+        passwordMaxAttempts: Number(settings?.passwordMaxAttempts ?? 0),
+        passwordWindowSeconds: Number(settings?.passwordWindowSeconds ?? 0),
+        passwordLockoutSeconds: Number(settings?.passwordLockoutSeconds ?? 0),
       });
     },
     [form],
   );
 
-  useEffect(() => {
-    const load = async () => {
-      try {
-        const response = await app.apiClient.resource('basicEnhancementThrottle').getSettings({}, { skipNotify: true });
-        applySettings(response?.data?.data);
-        setPolicy(response?.data?.data?.passwordPolicy ?? null);
-      } catch (error) {
-        message.error(apiErrorText(error) || t('Failed to load'));
-      } finally {
-        setLoading(false);
-      }
-    };
-    load();
+  const load = useCallback(async () => {
+    try {
+      const response = await app.apiClient.resource('basicEnhancementThrottle').getSettings({}, { skipNotify: true });
+      applySettings(response?.data?.data);
+      setPolicy(response?.data?.data?.passwordPolicy ?? null);
+    } catch (error) {
+      message.error(apiErrorText(error) || t('Failed to load'));
+    } finally {
+      setLoading(false);
+    }
   }, [app, applySettings, message, t]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const onFinish = async (values: Settings) => {
     setSaving(true);
@@ -149,6 +161,8 @@ function SendLimitForm() {
         .resource('basicEnhancementThrottle')
         .updateSettings({ values }, { skipNotify: true });
       applySettings(response?.data?.data);
+      // The notice above the form shows the effective thresholds, so it is reloaded once they changed.
+      await load();
       message.success(t('Saved'));
     } catch (error) {
       message.error(apiErrorText(error) || t('Failed to save'));
@@ -236,10 +250,68 @@ function SendLimitForm() {
 
       <PasswordLimitNotice policy={policy} />
 
+      <Typography.Title level={5} style={{ marginTop: 24 }}>
+        {t('Password failure limit (local mode)')}
+      </Typography.Title>
+      <Typography.Paragraph type="secondary">
+        {t(
+          'Applies only while the password policy plugin is disabled. 0 attempts turns the limit off; 0 lockout keeps rejecting attempts without locking the account.',
+        )}
+      </Typography.Paragraph>
+
+      <Form.Item label={t('Max wrong passwords')} required>
+        <Space align="start">
+          <Form.Item
+            name="passwordMaxAttempts"
+            noStyle
+            rules={[
+              {
+                required: true,
+                type: 'number',
+                min: 0,
+                message: t('Please enter a number greater than or equal to 0'),
+              },
+            ]}
+          >
+            <InputNumber min={0} max={100} precision={0} style={{ width: 120 }} disabled={systemMode} />
+          </Form.Item>
+          <Typography.Text type="secondary" style={{ lineHeight: '32px' }}>
+            {t('Times')}
+          </Typography.Text>
+          <Form.Item
+            name="passwordWindowSeconds"
+            noStyle
+            rules={[
+              {
+                required: true,
+                type: 'number',
+                min: 0,
+                message: t('Please enter a number greater than or equal to 0'),
+              },
+            ]}
+          >
+            <InputNumber min={0} precision={0} style={{ width: 140 }} disabled={systemMode} />
+          </Form.Item>
+          <Typography.Text type="secondary" style={{ lineHeight: '32px' }}>
+            {t('Window (seconds)')}
+          </Typography.Text>
+        </Space>
+      </Form.Item>
+
+      <Form.Item label={t('Lock duration (seconds)')} required>
+        <InputNumber min={0} precision={0} style={{ width: 140 }} disabled={systemMode} />
+      </Form.Item>
+
       <Space>
         <Button
           onClick={() => {
-            applySettings({ sendCodeMax: 5, sendCodeWindowSeconds: 600 });
+            applySettings({
+              sendCodeMax: 5,
+              sendCodeWindowSeconds: 600,
+              passwordMaxAttempts: 10,
+              passwordWindowSeconds: 300,
+              passwordLockoutSeconds: 300,
+            });
           }}
         >
           {t('Reset to default')}
