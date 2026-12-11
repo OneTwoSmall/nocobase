@@ -27,6 +27,14 @@ import { useAuthBasicEnhancementTranslation } from '../locale';
 
 type Settings = { sendCodeMax: number; sendCodeWindowSeconds: number };
 
+/** Thresholds that currently govern password failures, as resolved by the server on every sign-in. */
+type PasswordPolicy = {
+  mode: 'system' | 'local';
+  maxSignInAttempts: number;
+  intervalSeconds: number;
+  lockoutSeconds: number;
+};
+
 type LockRow = {
   id: number;
   target: string;
@@ -53,6 +61,52 @@ function apiErrorText(error: unknown): string | undefined {
   return err?.response?.data?.errors?.[0]?.message || err?.message;
 }
 
+/**
+ * Where the password-attempt limits live.
+ *
+ * The server follows the system password policy while it is enabled and keeps a self-owned short lockout
+ * otherwise, so this line has to name the actual source — otherwise an administrator tunes the wrong page
+ * and the lock row is looked for in the wrong list.
+ */
+function PasswordLimitNotice({ policy }: { policy: PasswordPolicy | null }) {
+  const { t } = useAuthBasicEnhancementTranslation();
+  if (!policy) {
+    return null;
+  }
+  const interval = Math.max(1, Math.round(policy.intervalSeconds / 60));
+  const lockout = Math.max(1, Math.round(policy.lockoutSeconds / 60));
+  if (policy.mode === 'system') {
+    return (
+      <Alert
+        type="info"
+        showIcon
+        style={{ marginBottom: 16 }}
+        message={
+          policy.maxSignInAttempts > 0
+            ? t(
+                'Password attempts follow the system password policy: {{max}} wrong passwords within {{interval}} minutes, locked for {{lockout}} minutes.',
+                { max: policy.maxSignInAttempts, interval, lockout },
+              )
+            : t('Password attempts are not limited: the system password policy is set to "No limit".')
+        }
+        description={t('Unlock a locked user in Settings → Security → Locked users.')}
+      />
+    );
+  }
+  return (
+    <Alert
+      type="warning"
+      showIcon
+      style={{ marginBottom: 16 }}
+      message={t(
+        'The password policy plugin is not enabled, so this plugin limits password attempts itself: {{max}} wrong passwords within {{interval}} minutes, locked for {{lockout}} minutes.',
+        { max: policy.maxSignInAttempts, interval, lockout },
+      )}
+      description={t('Release a locked account from the "Throttled targets" tab below.')}
+    />
+  );
+}
+
 /** Quota form: the two numbers are validated as a pair, mirroring the server-side normaliser. */
 function SendLimitForm() {
   const app = useApp();
@@ -61,6 +115,7 @@ function SendLimitForm() {
   const [form] = Form.useForm<Settings>();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [policy, setPolicy] = useState<PasswordPolicy | null>(null);
 
   const applySettings = useCallback(
     (settings?: Partial<Settings>) => {
@@ -77,6 +132,7 @@ function SendLimitForm() {
       try {
         const response = await app.apiClient.resource('basicEnhancementThrottle').getSettings({}, { skipNotify: true });
         applySettings(response?.data?.data);
+        setPolicy(response?.data?.data?.passwordPolicy ?? null);
       } catch (error) {
         message.error(apiErrorText(error) || t('Failed to load'));
       } finally {
@@ -178,12 +234,7 @@ function SendLimitForm() {
         }}
       </Form.Item>
 
-      <Alert
-        type="warning"
-        showIcon
-        style={{ marginBottom: 16 }}
-        message={t('Password sign-in limits are configured in Settings → Security → Password policy.')}
-      />
+      <PasswordLimitNotice policy={policy} />
 
       <Space>
         <Button
@@ -253,8 +304,8 @@ function LockList() {
       dataIndex: 'scene',
       key: 'scene',
       render: (scene: string) => (
-        <Tag color={scene === 'signIn' ? 'blue' : 'orange'}>
-          {t(scene === 'signIn' ? 'Sign in code' : 'Sign up code')}
+        <Tag color={scene === 'signIn' ? 'blue' : scene === 'password' ? 'red' : 'orange'}>
+          {t(scene === 'signIn' ? 'Sign in code' : scene === 'password' ? 'Password' : 'Sign up code')}
         </Tag>
       ),
     },

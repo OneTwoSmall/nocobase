@@ -83,3 +83,13 @@ export const ERR_SEND_CODE_COOLDOWN = 'SEND_CODE_COOLDOWN';
 export const ERR_PROVIDER_RATE_LIMIT = 'SMS_PROVIDER_RATE_LIMITED';
 export const ERR_PROVIDER_UNAVAILABLE = 'SMS_PROVIDER_UNAVAILABLE';
 export const ERR_SIGN_IN_QUOTA = 'SIGN_IN_RATE_LIMITED';
+/** Same code the professional password-policy plugin returns, so a client can treat both locks alike. */
+export const ERR_SIGN_IN_LOCKED = 'USER_LOCKED';
+
+/**
+ * Scene of the local password lock rows.
+ *
+ * `signIn` / `signUp` are code scenes; a password lock has no receiver and no OTP to invalidate, so it
+ * needs its own scene to keep the admin list and the release logic apart.
+ */
+export const PASSWORD_LOCK_SCENE = 'password';

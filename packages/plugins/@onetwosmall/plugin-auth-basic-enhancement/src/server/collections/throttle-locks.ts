@@ -21,10 +21,14 @@ export default defineCollection({
   name: LOCKS_COLLECTION,
   dataCategory: 'system',
   migrationRules: ['overwrite', 'schema-only'],
-  indexes: [{ fields: ['target', 'scene'] }, { fields: ['status'] }],
+  indexes: [{ fields: ['target', 'scene'] }, { fields: ['status'] }, { fields: ['userId'] }],
   fields: [
     { type: 'string', name: 'target' },
     { type: 'string', name: 'scene' },
+    /** Password locks belong to a user; send-code rows leave it empty and match on `target`. */
+    { type: 'bigInt', name: 'userId' },
+    /** Exact counter key of the row, so releasing it resets the failures it was created for. */
+    { type: 'string', name: 'counterKey' },
     { type: 'integer', name: 'count', defaultValue: 0 },
     { type: 'integer', name: 'maxCount', defaultValue: 0 },
     { type: 'integer', name: 'windowSeconds', defaultValue: 0 },

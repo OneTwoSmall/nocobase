@@ -24,7 +24,8 @@ import { assertSignupFieldsAvailable } from './availability';
 import type { VerificationChannel } from './channel-manager';
 import type PluginAuthBasicEnhancementServer from './plugin';
 import { getVerificationOptions, maskTarget, VerificationOptions } from './verification-options';
-import { assertSignInAllowed, clearSignInFailures, recordSignInFailure } from './throttle';
+import { assertSignInAllowed, clearSignInFailures, recordSignInFailure, throwSignInLocked } from './throttle';
+import type { SignInSubject } from './throttle';
 
 export type SignInVerificationRequired = {
   verificationRequired: true;
@@ -208,22 +209,51 @@ export class BasicEnhancementAuth extends BasicAuth {
     return user;
   }
 
+  /**
+   * Best-effort lookup of the account before the password is verified.
+   *
+   * Mirrors `BasicAuth.validate()`: `account` is matched against username or email, while the legacy
+   * `email` parameter pins the email column. Failing to resolve is not an error — the attempt is then
+   * counted by the submitted string, and `validate()` still decides whether the sign-in succeeds.
+   */
+  protected async findUserByAccount(account: string, email: string) {
+    const ctx = this.ctx;
+    if (!account && !email) {
+      return null;
+    }
+    try {
+      return await this.userRepository.findOne({
+        filter: email ? { email } : { $or: [{ username: account }, { email: account }] },
+      });
+    } catch (error) {
+      ctx.log.warn(`[auth-basic-enhancement] cannot resolve the account before sign-in: ${error}`);
+      return null;
+    }
+  }
+
   async signIn() {
     const ctx = this.ctx;
     const values = (ctx.action.params.values || {}) as Record<string, unknown>;
     const account = String(values.account ?? values.email ?? '').trim();
+    // Resolved before the password check so the quota is counted per user (not per spelling of the
+    // account) and a locked account is refused before a code is ever sent to it.
+    const knownUser = await this.findUserByAccount(account, values.email ? String(values.email) : '');
+    const subject: SignInSubject = { account, userId: knownUser ? Number(knownUser.get('id')) : null };
 
     // Password guessing is throttled before the (expensive) password check itself.
-    await assertSignInAllowed(ctx, account);
+    await assertSignInAllowed(ctx, subject);
     let user: Model;
     try {
       user = await this.validate();
     } catch (err) {
-      await recordSignInFailure(ctx, account);
+      const failure = await recordSignInFailure(ctx, subject);
+      if (failure.locked) {
+        // The attempt that crossed the quota is answered as "locked", so the visitor stops retrying.
+        throwSignInLocked(ctx, failure.unlockAt ?? null);
+      }
       const error = err as ValidationError;
       ctx.throw(error.status || 401, error.message, { ...error });
     }
-    await clearSignInFailures(ctx, account);
     if (!user) {
       // Same wording as a wrong password: telling the visitor that the account does not exist
       // would turn the sign-in form into an account enumeration oracle.
@@ -232,6 +262,7 @@ export class BasicEnhancementAuth extends BasicAuth {
         code: 'NOT_EXIST_USER',
       });
     }
+    await clearSignInFailures(ctx, subject);
 
     const userId = Number(user.get('id'));
     const config = this.verification;

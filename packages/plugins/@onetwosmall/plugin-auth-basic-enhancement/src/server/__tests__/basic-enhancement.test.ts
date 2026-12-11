@@ -11,6 +11,7 @@ import { Database, Model } from '@nocobase/database';
 import VerificationPlugin from '@nocobase/plugin-verification';
 import { createMockServer, MockServer } from '@nocobase/test';
 import { AUTH_TYPE } from '../../constants';
+import { FALLBACK_POLICY, normalizePasswordPolicy } from '../password-policy';
 
 class FakeProvider {
   /** Receivers this provider was asked to deliver to, so tests can assert nothing was sent. */
@@ -396,13 +397,41 @@ describe('auth-basic-enhancement', () => {
     expect(blocked.status).toBe(429);
   });
 
+  it('maps the system password policy onto the local shape', () => {
+    // Pure mapping: the professional plugin cannot run in this suite, so its options are fed in directly.
+    expect(
+      normalizePasswordPolicy({ maxSignInAttempts: 3, maxSignInAttemptsInterval: 600, lockoutDuration: 900 }),
+    ).toEqual({ mode: 'system', maxSignInAttempts: 3, intervalSeconds: 600, lockoutSeconds: 900 });
+    // `0` is the plugin's "No limit" and must not fall back to the default.
+    expect(normalizePasswordPolicy({ maxSignInAttempts: 0 })).toEqual({
+      mode: 'system',
+      maxSignInAttempts: 0,
+      intervalSeconds: FALLBACK_POLICY.intervalSeconds,
+      lockoutSeconds: 0,
+    });
+    // A missing lockout means "count and reject, never write a lock row", exactly like the plugin.
+    expect(normalizePasswordPolicy({})).toEqual({
+      mode: 'system',
+      maxSignInAttempts: FALLBACK_POLICY.maxSignInAttempts,
+      intervalSeconds: FALLBACK_POLICY.intervalSeconds,
+      lockoutSeconds: 0,
+    });
+  });
+
+  it('reports the password mode so the admin page can point at the right unlock list', async () => {
+    const settings = await agent.resource('basicEnhancementThrottle').getSettings({ values: {} });
+    expect(settings.status).toBe(200);
+    // No password-policy plugin in this app, so the plugin owns both the thresholds and the lock rows.
+    expect(settings.body.data.passwordPolicy).toEqual({ ...FALLBACK_POLICY, mode: 'local' });
+  });
+
   it('throttles repeated wrong passwords for one account', async () => {
     await createAuthenticator({ verification: { channel: 'none' } });
-    await db.getRepository('users').create({
+    const user = await db.getRepository('users').create({
       values: { username: 'guess-me', phone: '13800138020', password: 'p@ssword1' },
     });
 
-    for (let index = 0; index < 10; index++) {
+    for (let index = 0; index < 9; index++) {
       const rejected = await postAsAuthenticator('/auth:signIn').send({
         account: 'guess-me',
         password: 'wrong-password',
@@ -410,9 +439,94 @@ describe('auth-basic-enhancement', () => {
       expect(rejected.statusCode).toBe(401);
     }
 
+    // The attempt that crosses the quota is already answered as "locked", so the visitor stops retrying.
+    const locked = await postAsAuthenticator('/auth:signIn').send({ account: 'guess-me', password: 'wrong-password' });
+    expect(locked.statusCode).toBe(423);
+    expect(locked.body.errors[0].message).toMatch(/locked|锁定/);
+
+    // While the lock is active the password is not verified at all.
     const blocked = await postAsAuthenticator('/auth:signIn').send({ account: 'guess-me', password: 'wrong-password' });
+    expect(blocked.statusCode).toBe(423);
+
+    const row = await db
+      .getRepository('basicEnhancementThrottleLocks')
+      .findOne({ filter: { scene: 'password', status: 'locked' } });
+    expect(row).toBeTruthy();
+    expect(row.get('target')).toBe('guess-me');
+    // Keyed by user id, so the same account cannot get a fresh budget by typing another identifier.
+    expect(row.get('userId')).toBe(user.get('id'));
+    expect(row.get('counterKey')).toContain(`sign-in:user:${user.get('id')}:`);
+  });
+
+  it('counts the identifier variants of one account as one budget', async () => {
+    await createAuthenticator({ verification: { channel: 'none' } });
+    await db.getRepository('users').create({
+      values: {
+        username: 'spell-me',
+        email: 'spell-me@example.com',
+        phone: '13800138023',
+        password: 'p@ssword1',
+      },
+    });
+
+    // Five failures with the username and five with the email must spend the same counter.
+    for (let index = 0; index < 5; index++) {
+      await postAsAuthenticator('/auth:signIn').send({ account: 'spell-me', password: 'wrong-password' });
+    }
+    for (let index = 0; index < 4; index++) {
+      await postAsAuthenticator('/auth:signIn').send({ account: 'spell-me@example.com', password: 'wrong-password' });
+    }
+    const locked = await postAsAuthenticator('/auth:signIn').send({
+      account: 'spell-me@example.com',
+      password: 'wrong-password',
+    });
+    expect(locked.statusCode).toBe(423);
+  });
+
+  it('counts an unknown account without writing a lock row', async () => {
+    await createAuthenticator({ verification: { channel: 'none' } });
+
+    for (let index = 0; index < 10; index++) {
+      const rejected = await postAsAuthenticator('/auth:signIn').send({
+        account: 'nobody-here',
+        password: 'wrong-password',
+      });
+      expect(rejected.statusCode).toBe(401);
+    }
+
+    // There is no user to lock, so the counter keeps refusing the submitted string.
+    const blocked = await postAsAuthenticator('/auth:signIn').send({
+      account: 'nobody-here',
+      password: 'wrong-password',
+    });
     expect(blocked.statusCode).toBe(429);
-    expect(blocked.body.errors[0].message).toMatch(/wrong passwords|密码错误/);
+    const rows = await db.getRepository('basicEnhancementThrottleLocks').count({ filter: { scene: 'password' } });
+    expect(rows).toBe(0);
+  });
+
+  it('releases a password lock through the admin list', async () => {
+    await createAuthenticator({ verification: { channel: 'none' } });
+    await db.getRepository('users').create({
+      values: { username: 'lock-me', phone: '13800138024', password: 'p@ssword1' },
+    });
+
+    for (let index = 0; index < 10; index++) {
+      await postAsAuthenticator('/auth:signIn').send({ account: 'lock-me', password: 'wrong-password' });
+    }
+    const locked = await postAsAuthenticator('/auth:signIn').send({ account: 'lock-me', password: 'wrong-password' });
+    expect(locked.statusCode).toBe(423);
+
+    const listed = await agent.resource('basicEnhancementThrottle').listLocks({ values: {} });
+    const row = (listed.body.data.data as { id: number; target: string; scene: string }[]).find(
+      (item) => item.target === 'lock-me' && item.scene === 'password',
+    );
+    expect(row).toBeTruthy();
+
+    // Releasing resets the counter behind the row, so the correct password is accepted immediately.
+    const released = await agent.resource('basicEnhancementThrottle').releaseLocks({ values: { ids: [row.id] } });
+    expect(released.body.data.released).toBe(1);
+    const accepted = await postAsAuthenticator('/auth:signIn').send({ account: 'lock-me', password: 'p@ssword1' });
+    expect(accepted.statusCode).toBe(200);
   });
 
   it('a correct password clears the failure counter', async () => {

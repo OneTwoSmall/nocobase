@@ -8,22 +8,16 @@
  */
 
 import { Context } from '@nocobase/actions';
-import { ERR_SEND_CODE_QUOTA, ERR_SIGN_IN_QUOTA, NAMESPACE } from '../constants';
+import { ERR_SEND_CODE_QUOTA, ERR_SIGN_IN_LOCKED, ERR_SIGN_IN_QUOTA, NAMESPACE } from '../constants';
 import type PluginAuthBasicEnhancementServer from './plugin';
-import { recordThrottleLock, sendCodeReceiverKey } from './throttle-locks';
+import { findUserLock, lockUserInSystem, readPasswordPolicy } from './password-policy';
+import type { PasswordPolicy } from './password-policy';
+import { findPasswordLock, recordPasswordLock, recordThrottleLock, sendCodeReceiverKey } from './throttle-locks';
 import { getThrottleSettings } from './throttle-settings';
 import { maskTarget } from './verification-options';
 
-/**
- * Password sign-in failures are counted locally for now.
- *
- * `@nocobase/plugin-password-policy` only inspects authenticators of type `Email/Password`, so this
- * auth type would otherwise allow unlimited password guessing. The quota is intentionally keyed by
- * the submitted account only — no IP dimension: an office NAT (or a reverse proxy that does not
- * forward `X-Forwarded-For`) collapses every visitor onto one address, which turns any per-IP quota
- * into a shared budget that blocks everyone at once.
- */
-const SIGN_IN_ACCOUNT_QUOTA = { count: 10, windowMs: 5 * 60 * 1000 };
+/** Stored on the lock row; the same wording the professional plugin uses, so both read alike. */
+const SIGN_IN_LOCK_REASON = 'Too many sign-in attempts';
 
 async function getCounter(ctx: Context) {
   const plugin = ctx.app.getPlugin(NAMESPACE) as PluginAuthBasicEnhancementServer | undefined;
@@ -82,48 +76,169 @@ export async function assertSendCodeAllowed(ctx: Context, scene: string, receive
   await counter.incr(key, windowMs);
 }
 
-function signInKey(account: string) {
-  return `sign-in:account:${account}:${SIGN_IN_ACCOUNT_QUOTA.windowMs}`;
+/**
+ * One sign-in attempt: the account string typed by the visitor plus the user it resolves to, if any.
+ *
+ * The password-policy plugin keys its own counter by user id, and this plugin follows it: the same
+ * account must spend one budget no matter whether the visitor typed a username, an email or a phone
+ * number. An unknown account can only be identified by the string itself, which is still counted so
+ * that probing random accounts is throttled too.
+ */
+export type SignInSubject = {
+  account: string;
+  userId?: number | null;
+};
+
+/** Counter key of one subject; the window is part of the key so a changed interval starts a new budget. */
+export function signInCounterKey(subject: SignInSubject, windowMs: number) {
+  return subject.userId
+    ? `sign-in:user:${subject.userId}:${windowMs}`
+    : `sign-in:account:${subject.account}:${windowMs}`;
 }
 
-/** Refuse a password attempt once the account has failed too often inside the window. */
-export async function assertSignInAllowed(ctx: Context, account: string) {
+/** The active lock of a subject in whichever mode owns the lock rows right now. */
+async function findSignInLock(ctx: Context, subject: SignInSubject, policy: PasswordPolicy) {
+  if (policy.mode === 'local') {
+    return findPasswordLock(ctx, subject.userId ?? null, subject.account);
+  }
+  if (!subject.userId) {
+    return null;
+  }
+  return findUserLock(ctx, subject.userId);
+}
+
+/**
+ * Answer a locked sign-in.
+ *
+ * 423 is the status the professional plugin uses for the same situation, so the client only needs one
+ * branch. `unlockAt: null` is a lock without an end (set by hand in the system list).
+ */
+export function throwSignInLocked(ctx: Context, unlockAt: Date | null): never {
+  const minutes = unlockAt ? Math.max(1, Math.ceil((unlockAt.getTime() - Date.now()) / 60000)) : 0;
+  ctx.log.warn(
+    `[auth-basic-enhancement] sign-in blocked by lock unlockAt=${unlockAt ? unlockAt.toISOString() : 'never'}`,
+  );
+  if (!unlockAt) {
+    ctx.throw(423, ctx.t('This account is locked. Please contact the administrator to unlock it.', { ns: NAMESPACE }), {
+      code: ERR_SIGN_IN_LOCKED,
+    });
+  }
+  ctx.throw(
+    423,
+    ctx.t(
+      'Too many wrong passwords, so this account is locked for now. It will unlock automatically in about {{minutes}} minutes. Please try again later, or contact the administrator.',
+      { minutes, ns: NAMESPACE },
+    ),
+    { code: ERR_SIGN_IN_LOCKED },
+  );
+}
+
+/**
+ * Reject a sign-in before the password is even verified when the account is locked, or when the quota
+ * without a lockout has already been spent.
+ */
+export async function assertSignInAllowed(ctx: Context, subject: SignInSubject) {
+  const policy = await readPasswordPolicy(ctx);
+  if (policy.maxSignInAttempts <= 0) {
+    return;
+  }
+
+  const lock = await findSignInLock(ctx, subject, policy);
+  if (lock) {
+    throwSignInLocked(ctx, lock.unlockAt);
+  }
+
+  // While the policy locks accounts, the lock row is the only gate: an administrator who removes the row
+  // must be able to let the user in at once, so a leftover counter is not allowed to keep blocking.
+  if (policy.lockoutSeconds > 0 && subject.userId) {
+    return;
+  }
+
   const counter = await getCounter(ctx);
   if (!counter) {
     return;
   }
-  const key = signInKey(account);
-  const count = await counter.get(key);
-  if (count >= SIGN_IN_ACCOUNT_QUOTA.count) {
+  const windowMs = policy.intervalSeconds * 1000;
+  const count = await counter.get(signInCounterKey(subject, windowMs));
+  if (count >= policy.maxSignInAttempts) {
     ctx.log.warn(
-      `[auth-basic-enhancement] sign-in throttled rule=account account=${maskTarget(account)} count=${count} max=${
-        SIGN_IN_ACCOUNT_QUOTA.count
-      } window=${SIGN_IN_ACCOUNT_QUOTA.windowMs / 1000}s`,
+      `[auth-basic-enhancement] sign-in throttled rule=account account=${maskTarget(
+        subject.account,
+      )} count=${count} max=${policy.maxSignInAttempts} window=${policy.intervalSeconds}s mode=${policy.mode}`,
     );
     ctx.throw(429, {
       code: ERR_SIGN_IN_QUOTA,
       message: ctx.t(
         'Too many wrong passwords for this account. Please try again in {{window}} minutes, or contact the administrator.',
-        { window: Math.max(1, Math.round(SIGN_IN_ACCOUNT_QUOTA.windowMs / 60000)), ns: NAMESPACE },
+        { window: Math.max(1, Math.round(policy.intervalSeconds / 60)), ns: NAMESPACE },
       ),
     });
   }
 }
 
-/** Count one rejected password attempt. */
-export async function recordSignInFailure(ctx: Context, account: string) {
+export type SignInFailure = {
+  /** The attempt that just failed crossed the quota and the account has been locked. */
+  locked: boolean;
+  unlockAt?: Date;
+};
+
+/**
+ * Count one rejected password and lock the account once the quota is crossed.
+ *
+ * The lock is written in the same step as the rejection, so the visitor is told right away instead of
+ * being allowed one more attempt against an account that is already over the limit.
+ */
+export async function recordSignInFailure(ctx: Context, subject: SignInSubject): Promise<SignInFailure> {
+  const policy = await readPasswordPolicy(ctx);
+  if (policy.maxSignInAttempts <= 0) {
+    return { locked: false };
+  }
+  const counter = await getCounter(ctx);
+  if (!counter) {
+    return { locked: false };
+  }
+
+  const windowMs = policy.intervalSeconds * 1000;
+  const key = signInCounterKey(subject, windowMs);
+  const count = await counter.incr(key, windowMs);
+  if (count < policy.maxSignInAttempts || policy.lockoutSeconds <= 0) {
+    return { locked: false };
+  }
+
+  const unlockAt = new Date(Date.now() + policy.lockoutSeconds * 1000);
+  if (!subject.userId) {
+    // Nothing to lock: an account that does not exist can only be throttled by the counter, which also
+    // keeps the admin list free of rows no administrator can identify.
+    return { locked: false };
+  }
+  if (policy.mode === 'local') {
+    await recordPasswordLock(ctx, {
+      target: subject.account,
+      userId: subject.userId,
+      count,
+      maxCount: policy.maxSignInAttempts,
+      windowSeconds: policy.intervalSeconds,
+      unlockAt,
+      counterKey: key,
+    });
+  } else {
+    await lockUserInSystem(ctx, subject.userId, policy.lockoutSeconds, SIGN_IN_LOCK_REASON);
+  }
+
+  ctx.log.warn(
+    `[auth-basic-enhancement] sign-in locked mode=${policy.mode} account=${maskTarget(subject.account)} userId=${
+      subject.userId ?? '-'
+    } count=${count} max=${policy.maxSignInAttempts} unlockAt=${unlockAt.toISOString()}`,
+  );
+  return { locked: true, unlockAt };
+}
+
+/** A correct password clears the account window, in both modes. */
+export async function clearSignInFailures(ctx: Context, subject: SignInSubject) {
   const counter = await getCounter(ctx);
   if (!counter) {
     return;
   }
-  await counter.incr(signInKey(account), SIGN_IN_ACCOUNT_QUOTA.windowMs);
-}
-
-/** A correct password clears the account window. */
-export async function clearSignInFailures(ctx: Context, account: string) {
-  const counter = await getCounter(ctx);
-  if (!counter || !account) {
-    return;
-  }
-  await counter.reset(signInKey(account));
+  const policy = await readPasswordPolicy(ctx);
+  await counter.reset(signInCounterKey(subject, policy.intervalSeconds * 1000));
 }

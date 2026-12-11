@@ -11,6 +11,7 @@ import { Context, Next } from '@nocobase/actions';
 import { CODE_STATUS_UNUSED } from '@nocobase/plugin-verification';
 import { LOCKS_COLLECTION, NAMESPACE } from '../../constants';
 import type PluginAuthBasicEnhancementServer from '../plugin';
+import { readPasswordPolicy } from '../password-policy';
 import { expireThrottleLocks, releaseThrottleLocks, sendCodeReceiverKey } from '../throttle-locks';
 import { getThrottleSettings, saveThrottleSettings } from '../throttle-settings';
 
@@ -96,7 +97,8 @@ async function releaseLocks(ctx: Context, next: Next) {
 }
 
 async function getSettings(ctx: Context, next: Next) {
-  ctx.body = await getThrottleSettings(ctx);
+  // The mode decides where an administrator releases a password lock, so it is part of the settings view.
+  ctx.body = { ...(await getThrottleSettings(ctx)), passwordPolicy: await readPasswordPolicy(ctx) };
   await next();
 }
 
@@ -143,6 +145,7 @@ async function diagnose(ctx: Context, next: Next) {
 
   ctx.body = {
     settings,
+    passwordPolicy: await readPasswordPolicy(ctx),
     counter: { key: receiver ? sendCodeReceiverKey(String(scene), receiver, windowMs) : null, count },
     pendingCode: pending
       ? {
