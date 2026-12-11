@@ -14,6 +14,7 @@ import {
   DEFAULT_PASSWORD_WINDOW_SECONDS,
 } from '../constants';
 import { getThrottleSettings } from './throttle-settings';
+import { ensurePasswordPolicyTables } from './password-policy-tables';
 
 /** Plugin that owns the password policy and the `lockedUsers` table (professional edition). */
 const PASSWORD_POLICY_PLUGIN = 'password-policy';
@@ -99,6 +100,9 @@ export async function readPasswordPolicy(ctx: Context): Promise<PasswordPolicy> 
   if (typeof plugin?.getPasswordPolicy !== 'function') {
     return readLocalPolicy(ctx);
   }
+  // Enabling the plugin without `nocobase upgrade` leaves its tables missing, and the read below would
+  // then fail into local mode for good. Building them here keeps system mode reachable.
+  await ensurePasswordPolicyTables(ctx.app);
   try {
     const options = await plugin.getPasswordPolicy();
     if (!options) {

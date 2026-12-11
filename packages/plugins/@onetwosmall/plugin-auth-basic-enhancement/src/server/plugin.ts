@@ -18,6 +18,7 @@ import throttleAdminResource from './actions/throttle-admin';
 import { BasicEnhancementAuth } from './basic-enhancement-auth';
 import { VerificationChannel, VerificationChannelManager } from './channel-manager';
 import { smsChannel } from './channels/sms';
+import { ensurePasswordPolicyTables } from './password-policy-tables';
 
 export class PluginAuthBasicEnhancementServer extends Plugin {
   /** Channel adapters keyed by channel (`sms` ships built-in, `email` is injected by other plugins). */
@@ -118,6 +119,22 @@ export class PluginAuthBasicEnhancementServer extends Plugin {
       auth: BasicEnhancementAuth,
       title: tval('Basic (with verification)', { ns: NAMESPACE }),
     });
+
+    // `password-policy` may be enabled without its schema (that is what `nocobase upgrade` builds), and it
+    // reads `passwordPolicy` from its own afterLoad. Create the tables as soon as it has loaded — or right
+    // here when it loaded before this plugin — so they exist before that hook runs.
+    this.app.on('afterLoadPlugin', (plugin: Plugin) => {
+      if (plugin?.name === 'password-policy') {
+        return ensurePasswordPolicyTables(this.app);
+      }
+    });
+    await ensurePasswordPolicyTables(this.app);
+  }
+
+  async afterLoad() {
+    // A password policy plugin enabled without `nocobase upgrade` has no tables yet: build them at boot so
+    // the very first sign-in already sees system mode instead of degrading to local.
+    await ensurePasswordPolicyTables(this.app);
   }
 
   async install(options?: InstallOptions) {}

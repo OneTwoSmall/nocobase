@@ -6,7 +6,7 @@
 
 > 仅支持 **V2（现代界面）**。V1/旧界面不注册任何配置入口。
 
-- 当前版本：`0.2.2`
+- 当前版本：`0.2.3`
 - 依赖：`@nocobase/plugin-auth`、`@nocobase/plugin-verification`、`@nocobase/client-v2`
 - 协议：Apache-2.0
 
@@ -83,6 +83,7 @@ update "applicationPlugins"
   - 锁定时间 = `0` 表示只计数并拒绝（`429`），不写锁定行、无需解禁；
   - 窗口小于 30 秒会被抬到 30 秒：窗口太短根本攒不出次数，等于没有限制。
 - 改完立即生效（下一次登录读取新值），不需要重启。
+- **表缺失自愈**：若「密码策略」已启用、但它的 `passwordPolicy` / `lockedUsers` / `userPasswordHistory` 还没建（典型场景：启用后忘了跑 `nocobase upgrade`），本插件会在启动时按该插件注册的集合定义自动补建这三张表，并补一条默认策略行；补建失败只记日志，判定继续留在 `local` 模式，不影响登录。
 
 ## 受限名单
 
@@ -155,6 +156,7 @@ yarn test  packages/plugins/@onetwosmall/plugin-auth-basic-enhancement
 
 ## 版本记录
 
+- `0.2.3` — 「密码策略」表缺失时自愈：启动按对方集合定义补建 `passwordPolicy` / `lockedUsers` / `userPasswordHistory` 并补默认策略行，避免因漏跑 upgrade 而长期停留在本地模式。
 - `0.2.2` — 本地模式的密码失败限次改为可配置：错误次数上限、统计窗口、锁定时间均可在「发送限制」页调整（`0` 的语义、上下限与落库归一化）；README 与文案同步。
 - `0.2.1` — 密码失败限次接入系统「密码策略」：阈值共用、锁定写入 `lockedUsers`、登录前预检 `423`、按 `userId` 计数；未启用时自动降级为本插件自管并在「受限名单」解禁；发送限制页显示当前模式。
 - `0.2.0` — 设置中心入口改用 slug 菜单键（修复设置页无法路由、菜单缺失）；入口置顶；认证器配置抽屉内嵌发送限制；新增中英文案。

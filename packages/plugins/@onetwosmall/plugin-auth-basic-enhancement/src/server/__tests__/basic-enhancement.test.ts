@@ -12,7 +12,9 @@ import VerificationPlugin from '@nocobase/plugin-verification';
 import { createMockServer, MockServer } from '@nocobase/test';
 import { AUTH_TYPE } from '../../constants';
 import { FALLBACK_POLICY, normalizePasswordPolicy } from '../password-policy';
+import { ensurePasswordPolicyTables } from '../password-policy-tables';
 import { normalizeThrottleSettings } from '../throttle-settings';
+import type { Application } from '@nocobase/server';
 
 class FakeProvider {
   /** Receivers this provider was asked to deliver to, so tests can assert nothing was sent. */
@@ -713,5 +715,16 @@ describe('auth-basic-enhancement', () => {
     }
     const rows = await db.getRepository('basicEnhancementThrottleLocks').count({ filter: { scene: 'password' } });
     expect(rows).toBe(0);
+  });
+  it('never creates the password policy tables while that plugin is absent', async () => {
+    // The collections only exist once `plugin-password-policy` is loaded; without them the helper must stay
+    // a no-op instead of inventing a schema the professional plugin would then fight over.
+    expect(app.pm.get('password-policy')).toBeFalsy();
+    expect(db.getCollection('passwordPolicy')).toBeFalsy();
+
+    await ensurePasswordPolicyTables(app as unknown as Application);
+
+    expect(db.getCollection('passwordPolicy')).toBeFalsy();
+    expect(db.getCollection('lockedUsers')).toBeFalsy();
   });
 });
