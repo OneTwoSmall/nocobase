@@ -120,5 +120,13 @@
   "Verification is temporarily unavailable. Please try again later": "Verification is temporarily unavailable. Please try again later",
   "Failed to save": "Failed to save",
   "Applies to every authenticator; changes take effect immediately.": "Applies to every authenticator; changes take effect immediately.",
-  "View blocked numbers": "View blocked numbers"
+  "View blocked numbers": "View blocked numbers",
+  "Too many wrong passwords, so this account is locked for now. It will unlock automatically in about {{minutes}} minutes. Please try again later, or contact the administrator.": "Too many wrong passwords, so this account is locked for now. It will unlock automatically in about {{minutes}} minutes. Please try again later, or contact the administrator.",
+  "This account is locked. Please contact the administrator to unlock it.": "This account is locked. Please contact the administrator to unlock it.",
+  "Password attempts follow the system password policy: {{max}} wrong passwords within {{interval}} minutes, locked for {{lockout}} minutes.": "Password attempts follow the system password policy: {{max}} wrong passwords within {{interval}} minutes, locked for {{lockout}} minutes.",
+  "Password attempts are not limited: the system password policy is set to \"No limit\".": "Password attempts are not limited: the system password policy is set to \"No limit\".",
+  "Unlock a locked user in Settings → Security → Locked users.": "Unlock a locked user in Settings → Security → Locked users.",
+  "The password policy plugin is not enabled, so this plugin limits password attempts itself: {{max}} wrong passwords within {{interval}} minutes, locked for {{lockout}} minutes.": "The password policy plugin is not enabled, so this plugin limits password attempts itself: {{max}} wrong passwords within {{interval}} minutes, locked for {{lockout}} minutes.",
+  "Release a locked account from the \"Throttled targets\" tab below.": "Release a locked account from the \"Throttled targets\" tab below.",
+  "Password": "Password"
 }

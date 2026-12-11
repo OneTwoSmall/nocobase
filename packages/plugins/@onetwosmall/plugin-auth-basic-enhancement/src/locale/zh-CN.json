@@ -120,5 +120,13 @@
   "Verification is temporarily unavailable. Please try again later": "验证服务暂不可用，请稍后重试。",
   "Failed to save": "保存失败",
   "Applies to every authenticator; changes take effect immediately.": "对所有认证器生效，修改后立即生效。",
-  "View blocked numbers": "查看受限号码"
+  "View blocked numbers": "查看受限号码",
+  "Too many wrong passwords, so this account is locked for now. It will unlock automatically in about {{minutes}} minutes. Please try again later, or contact the administrator.": "密码错误次数过多，该账号已被暂时锁定。约 {{minutes}} 分钟后自动解锁，请稍后再试，或联系管理员。",
+  "This account is locked. Please contact the administrator to unlock it.": "该账号已被锁定，请联系管理员解锁。",
+  "Password attempts follow the system password policy: {{max}} wrong passwords within {{interval}} minutes, locked for {{lockout}} minutes.": "密码错误次数沿用系统「密码策略」：{{interval}} 分钟内错误 {{max}} 次，锁定 {{lockout}} 分钟。",
+  "Password attempts are not limited: the system password policy is set to \"No limit\".": "密码错误不限制次数：系统「密码策略」已设为「不限制」。",
+  "Unlock a locked user in Settings → Security → Locked users.": "解禁入口：设置 → 安全性 → 已锁定用户。",
+  "The password policy plugin is not enabled, so this plugin limits password attempts itself: {{max}} wrong passwords within {{interval}} minutes, locked for {{lockout}} minutes.": "未启用「密码策略」插件，密码错误次数由本插件限制：{{interval}} 分钟内错误 {{max}} 次，锁定 {{lockout}} 分钟。",
+  "Release a locked account from the \"Throttled targets\" tab below.": "解禁入口：下方「受限名单」。",
+  "Password": "密码"
 }

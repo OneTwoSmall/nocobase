@@ -6,7 +6,7 @@
 
 > 仅支持 **V2（现代界面）**。V1/旧界面不注册任何配置入口。
 
-- 当前版本：`0.2.0`
+- 当前版本：`0.2.1`
 - 依赖：`@nocobase/plugin-auth`、`@nocobase/plugin-verification`、`@nocobase/client-v2`
 - 协议：Apache-2.0
 
@@ -18,6 +18,7 @@
 - **可配置阈值**：发送次数与统计窗口在后台直接改，改完立即生效。
 - **管理员解禁**：受限号码进「受限名单」，可单个或批量解禁；窗口到期也会自动解禁。
 - **可读的失败提示**：区分「次数用尽」「发码过于频繁」「通道繁忙」「通道不可用」，不泄露账号是否存在、手机号与服务商原始错误（原始错误只进服务端日志）。
+- **密码失败限次**：默认沿用系统「密码策略」的阈值与「已锁定用户」表；未启用该插件时自动降级为本插件自管，并在「受限名单」里解禁。
 
 ## 安装与升级
 
@@ -32,11 +33,11 @@
 
 4. 重启应用。
 
-**版本回退提醒**：若目标环境的 `applicationPlugins.version` 仍记录着更大的版本（例如早期的 `2.3.0-beta.24`），安装 `0.2.0` 属于版本回退，插件管理器可能跳过升级。先卸载（或删除该插件记录）再安装，或直接改记录后重新升级：
+**版本回退提醒**：若目标环境的 `applicationPlugins.version` 仍记录着更大的版本（例如早期的 `2.3.0-beta.24`），安装 `0.2.1` 属于版本回退，插件管理器可能跳过升级。先卸载（或删除该插件记录）再安装，或直接改记录后重新升级：
 
 ```sql
 update "applicationPlugins"
-   set version = '0.2.0'
+   set version = '0.2.1'
  where name = '@onetwosmall/plugin-auth-basic-enhancement';
 ```
 
@@ -59,7 +60,24 @@ update "applicationPlugins"
 
 - 计数键：`send-code:receiver:<scene>:<receiver>:<windowMs>`，按接收方与场景隔离。
 - **登录成功不会清零**发送计数：否则同一号码可以「取码 → 登录 → 计数清零 → 再取码」无限循环。计数只在窗口到期或管理员解封时重置。
-- 密码错误另按账号计次：`sign-in:account:<account>:<windowMs>`，5 分钟内 10 次，登录成功清零；账号锁定与阈值仍由「设置 → 安全性 → 密码策略」负责。
+- 密码错误另按账号计次，规则见下节「密码失败限次」。
+
+## 密码失败限次
+
+密码错误次数**沿用系统「设置 → 安全性 → 密码策略」**；该插件不可用时自动降级，两种模式都由本插件判定与写锁：
+
+| 模式 | 触发条件 | 阈值来源 | 锁定写入 | 解禁入口 |
+| --- | --- | --- | --- | --- |
+| `system` | 已启用 `@nocobase/plugin-password-policy` | 其「密码登录安全」中的最大错误次数 / 统计间隔 / 锁定时间 | `lockedUsers`（与其共用一张表） | 设置 → 安全性 → **已锁定用户** |
+| `local` | 未启用或读取失败 | 内置 `10 次 / 300 秒 / 锁定 300 秒` | 本插件 `basicEnhancementThrottleLocks`（`scene = password`） | 本插件「受限名单」 |
+
+- 模式**每次登录实时判定**：运行中启用或停用 `password-policy`，下一次登录即切换，无需重启、无需迁移、不落开关。
+- 计数键按**用户**：`sign-in:user:<userId>:<windowMs>`；账号不存在时回退 `sign-in:account:<account>:<windowMs>`，换用户名 / 邮箱写法绕不过去，探测不存在的账号同样受限。
+- **登录前预检**：命中锁定直接返回 `423`，不校验密码、不发短信，提示语给出剩余解锁分钟数。
+- **第 N 次失败当场锁定**：达到阈值的这一次就返回 `423`，不再多给一次机会。
+- **登录成功清零**，两种模式一致。
+- 系统模式下「锁定时间 = 0」表示只计数不锁定，此时超限返回 `429`；「最大错误次数 = 0」表示不限次。
+- 系统模式下**锁定行是唯一闸门**：管理员在「已锁定用户」里删除该行即刻生效，遗留计数不会继续拦住用户。
 
 ## 受限名单
 
@@ -79,14 +97,15 @@ update "applicationPlugins"
 | `SEND_CODE_COOLDOWN` | 429 | 距上次取码太近 |
 | `SMS_PROVIDER_RATE_LIMITED` | 429 | 短信服务商限流（通道繁忙） |
 | `SMS_PROVIDER_UNAVAILABLE` | 503 | 验证器 / 通道不可用 |
-| `SIGN_IN_RATE_LIMITED` | 429 | 同一账号密码错误次数过多 |
+| `SIGN_IN_RATE_LIMITED` | 429 | 同一账号密码错误次数用尽（策略未配置锁定时间时） |
+| `USER_LOCKED` | 423 | 账号因密码错误过多被锁定（`system` / `local` 共用，与系统插件同码） |
 
 提示语中英各约 120 条，见 `src/locale/en-US.json`、`src/locale/zh-CN.json`。
 
 ## 数据表
 
 - `basicEnhancementSettings`：单行，`options` 存 `{ sendCodeMax, sendCodeWindowSeconds }`。
-- `basicEnhancementThrottleLocks`：`target` / `scene` / `count` / `maxCount` / `windowSeconds` / `lockedAt` / `expiresAt` / `status` / `releasedAt` / `releasedBy` / `releaseReason`。
+- `basicEnhancementThrottleLocks`：`target` / `scene` / `userId` / `counterKey` / `count` / `maxCount` / `windowSeconds` / `lockedAt` / `expiresAt` / `status` / `releasedAt` / `releasedBy` / `releaseReason`。密码锁为 `scene = password`，`counterKey` 记录该行对应的计数键，解禁时据此精确重置。
 
 ## 接口
 
@@ -108,6 +127,7 @@ src/
     plugin.ts                  注册认证类型、集合、中间件
     basic-enhancement-auth.ts  登录 / 注册的两步校验
     throttle.ts                发码与密码失败的计数规则
+    password-policy.ts          系统密码策略适配：模式判定、阈值映射、系统锁定表读写
     throttle-settings.ts       阈值读写与归一化
     throttle-locks.ts          受限记录、到期扫描、解禁
     actions/send-code.ts       发码接口
@@ -130,5 +150,6 @@ yarn test  packages/plugins/@onetwosmall/plugin-auth-basic-enhancement
 
 ## 版本记录
 
+- `0.2.1` — 密码失败限次接入系统「密码策略」：阈值共用、锁定写入 `lockedUsers`、登录前预检 `423`、按 `userId` 计数；未启用时自动降级为本插件自管并在「受限名单」解禁；发送限制页显示当前模式。
 - `0.2.0` — 设置中心入口改用 slug 菜单键（修复设置页无法路由、菜单缺失）；入口置顶；认证器配置抽屉内嵌发送限制；新增中英文案。
 - `0.1.0` — 首个内部版本：按号码计次的发送限制、可配置阈值、受限名单与解禁、到期自动解禁、错误码与日志拆分。
